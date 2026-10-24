@@ -883,6 +883,7 @@ button.job-c{align-self:flex-start;padding:2px 0;min-height:0}
       .then(function(b){return blobToB64(b).then(function(c){return {content:c,mimeType:b.type};});});},
     trash_file:function(a){return check(a.fileId).then(function(){return api('PATCH',API+'/'+encodeURIComponent(a.fileId)+'?fields=id',JSON.stringify({trashed:true}),{'Content-Type':'application/json'}).then(J);})
       .then(function(){delete mine[a.fileId];if(files)files.del('drive:'+a.fileId).catch(function(){});Object.keys(fcache).forEach(function(k){if(fcache[k].id===a.fileId)delete fcache[k];});return {ok:true};});},
+    get_file:function(a){return check(a.fileId).then(function(f){var o=out(f);o.parents=(f.parents||[]).slice();return o;});},
     update_file:function(a){return check(a.fileId).then(function(f){
         var md={};if(a.title)md.name=String(a.title);
         var go=function(extra){return api('PATCH',API+'/'+encodeURIComponent(a.fileId)+'?fields='+encodeURIComponent(FIELDS)+(extra||''),JSON.stringify(md),{'Content-Type':'application/json'}).then(J);};
@@ -1747,8 +1748,9 @@ async function runBackup(auto){
         if(!driveId){const r=await fetch('/_blob/'+m.fileId);if(!r.ok)throw new Error('fetch');const blob0=await r.blob();const type0=m.fileType||blob0.type;
           const sh=type0==='application/pdf'?{blob:blob0,type:type0}:await shrinkImage(blob0,type0);ntype=sh.type;
           driveId=await driveUpload(sh.blob,sh.type,rcptName(m,extOf(sh.type)),inAddr(m.clientId,'rcpt'));}
-        const nm=Object.assign({},m,{driveId,fileType:ntype});delete nm.fileId;put('material',id,nm);
-        if(assets){try{await assets.delete(m.fileId);}catch(e){}}done++;}
+        let notedId=m.notedId;if(m.notedFileId){const rn=await fetch('/_blob/'+m.notedFileId);if(rn.ok){const nc=state.clients[m.clientId];notedId=await driveUpload(await rn.blob(),'application/pdf',rcptName(m,'pdf').replace(/\.pdf$/,'')+(nc?' - '+safeName(nc.name):'')+' (noted).pdf',inAddr(m.clientId,'rcpt'));}}
+        const nm=Object.assign({},m,{driveId,fileType:ntype});if(notedId)nm.notedId=notedId;delete nm.notedFileId;delete nm.fileId;put('material',id,nm);
+        if(assets){try{await assets.delete(m.fileId);if(m.notedFileId)await assets.delete(m.notedFileId);}catch(e){}}done++;}
       catch(e){if(e&&['needs_reauth','server_not_connected','not_in_manifest','approval_required','blocked_by_policy','selection_required'].includes(e.code))throw e;
         failed++;failInfo.push((m.supplier||'Receipt')+' '+tDate(m.date)+': '+((e&&(e.code||e.name))||'error')+' '+String((e&&e.message)||'').slice(0,160));}}
     const itodo=Object.entries(state.invfiles).filter(([,f])=>f.fileId);
@@ -1760,7 +1762,7 @@ async function runBackup(auto){
         failed++;failInfo.push((f.invoice||'Invoice')+': '+((e&&(e.code||e.name))||'error')+' '+String((e&&e.message)||'').slice(0,160));}}
     const now=Date.now();put('meta','backup',{at:now,url:folder.viewUrl||'',folderId:folder.id,hash:dataHash()});if(!failed)autoErr='';
     if(failed&&auto){autoErr='Some receipts could not be moved to Google Drive yet. Open Backup and tap Backup to Google Drive.';}
-    else if(failed){openSheet(`<h3>Backup saved</h3><p class="hint" style="font-size:15px;color:var(--ink)">${esc(done+' receipt'+(done===1?'':'s')+' moved to Google Drive. '+failed+' could not be moved yet and are still safe in the app. Send a screenshot of this to Claude.')}</p>
+    else if(failed){openSheet(`<h3>Backup saved</h3><p class="hint" style="font-size:15px;color:var(--ink)">${esc(done+' receipt'+(done===1?'':'s')+' moved to Google Drive. '+failed+' could not be moved yet and are still safe in the app. Tap Backup to Google Drive to try them again.')}</p>
       <textarea class="input mono" readonly style="min-height:140px;font-size:12px">${esc(failInfo.join('\n')+(lastUpErr?'\n'+lastUpErr:''))}</textarea><div class="btns"><button class="btn primary" id="bf-ok">OK</button></div>`);$('#bf-ok').addEventListener('click',closeSheet);}
     else toast('Backup saved to Google Drive'+(done?' · '+done+' file'+(done>1?'s':'')+' moved':''));
     if(state.meta.drivesort)sortDrive(true).catch(()=>{});
@@ -1811,36 +1813,49 @@ async function gdMove(fileId,parentId){await mcp.callTool(GD,'update_file',{file
 function addrOfTitle(t){t=String(t||'').toLowerCase();let best=null,bl=0;
   Object.entries(state.clients).forEach(([id,c])=>{const n=safeName(c.name).toLowerCase();if(n.length>=4&&n.length>bl&&t.includes(n)){best=id;bl=n.length;}});return best;}
 var sortBusy=false;
+/* Sort files into address folders. The app may only touch files it made itself (Google Drive drive.file permission),
+   so files that still live in the old TimeRecorderClaude folder are skipped and reported, and no folder is made for them. */
+function localFileCount(){let n=0;[state.materials,state.invfiles].forEach(b=>Object.values(b).forEach(m=>{if(m&&m.fileId)n++;}));return n;}
 async function sortDrive(quiet){if(sortBusy||!mcp)return;sortBusy=true;const b=$('#sd-go');const step=t=>{if(b)b.textContent=t;};if(b)b.disabled=true;
   const HARD=['needs_reauth','server_not_connected','not_in_manifest','approval_required','blocked_by_policy','selection_required'];
-  let moved=0,failed=0;const done=Object.assign({},(state.meta.drivesort||{}).map||{});
+  const NOPE=['not_app_file','not_found'];const FOLDER='application/vnd.google-apps.folder';const same=(x,y)=>safeName(x).toLowerCase()===safeName(y).toLowerCase();
+  let moved=0,failed=0,skipped=0,uploaded=0;const done=Object.assign({},(state.meta.drivesort||{}).map||{});
   try{
-    /* 0. address folders made earlier straight under TimeRecorderClaude: move them into Clients/Jobs */
+    /* A. files that are only on this phone: upload them straight into their address folders */
+    if(!quiet&&localFileCount()&&!bkBusy){const n0=localFileCount();step('Uploading files from this phone…');await runBackup(true);uploaded=Math.max(0,n0-localFileCount());}
+    /* 0. address folders made earlier straight under TimeRecorderBot: move them into Clients/Jobs */
     {const root=await cachedFolder(BK_FOLDER);const jd=await cachedFolder(JOBS_DIR,root.id);const inJ=await gdList(jd.id);
-      for(const f of await gdList(root.id)){if(f.mimeType!=='application/vnd.google-apps.folder')continue;
-        const cid=Object.keys(state.clients).find(id=>safeName(state.clients[id].name).toLowerCase()===safeName(f.title).toLowerCase());if(!cid)continue;
-        if(!inJ.some(x=>safeName(x.title).toLowerCase()===safeName(f.title).toLowerCase())){try{await gdMove(f.id,jd.id);moved++;}catch(e){if(e&&HARD.includes(e.code))throw e;failed++;}}}
+      for(const f of await gdList(root.id)){if(f.mimeType!==FOLDER)continue;
+        const cid=Object.keys(state.clients).find(id=>same(state.clients[id].name,f.title));if(!cid)continue;
+        if(!inJ.some(x=>same(x.title,f.title))){try{await gdMove(f.id,jd.id);moved++;}catch(e){if(e&&HARD.includes(e.code))throw e;failed++;}}}
       Object.keys(fCache).forEach(k=>{if(!k.startsWith('|'))delete fCache[k];});}
     /* 1. every receipt, invoice, floorplan and photo the app knows: into its address folder */
     const jobs=[];Object.values(state.materials).forEach(m=>{[m.driveId,m.notedId].forEach(d=>{if(d&&d!=='saved')jobs.push([d,m.clientId,'rcpt']);});});
     Object.values(state.invfiles).forEach(f=>{if(f.driveId)jobs.push([f.driveId,f.clientId,f.role?'job':'inv']);});
     for(let i=0;i<jobs.length;i++){const [fid,cid,sub]=jobs[i];step('Sorting files… '+(i+1)+' of '+jobs.length);
-      try{const to=await addrFolderId(cid,sub);if(done[fid]===to)continue;await gdMove(fid,to);done[fid]=to;moved++;}
+      if(!cid||!state.clients[cid])continue;
+      let f;try{f=(await mcp.callTool(GD,'get_file',{fileId:fid})).payload;}
+      catch(e){if(e&&HARD.includes(e.code))throw e;if(e&&NOPE.includes(e.code)){skipped++;continue;}failed++;continue;}
+      try{const to=await addrFolderId(cid,sub);if((f.parents||[]).includes(to)){done[fid]=to;continue;}await gdMove(fid,to);done[fid]=to;moved++;}
       catch(e){if(e&&HARD.includes(e.code))throw e;failed++;}}
-    /* 2. what's left in the old shared folders (older copies, Xero pack folders): match the address in the name */
+    /* 2. what's left in the shared folders (Receipts, old Invoices / Job files, Xero pack folders): match the address in the name */
     step('Tidying the old folders…');const root=await cachedFolder(BK_FOLDER);const top=await gdList(root.id);
-    for(const [old,sub] of [['Invoices','inv'],['Job files','job']]){
-      const of=top.find(f=>f.title===old&&f.mimeType==='application/vnd.google-apps.folder');if(!of)continue;
-      for(const it of await gdList(of.id)){const cid=addrOfTitle(it.title);if(!cid)continue;
-        try{const to=await addrFolderId(cid,sub);const isF=it.mimeType==='application/vnd.google-apps.folder';
-          if(isF&&safeName(it.title).toLowerCase()===safeName(state.clients[cid].name).toLowerCase()){
+    const owner={};Object.values(state.materials).forEach(m=>{[m.driveId,m.notedId].forEach(d=>{if(d)owner[d]=m.clientId;});});
+    Object.values(state.invfiles).forEach(f=>{if(f.driveId)owner[f.driveId]=f.clientId;});
+    for(const [old,sub,keep] of [['Receipts','rcpt',true],['Invoices','inv',false],['Job files','job',false]]){
+      const of=top.find(f=>f.title===old&&f.mimeType===FOLDER);if(!of)continue;
+      for(const it of await gdList(of.id)){const cid=(owner[it.id]&&state.clients[owner[it.id]])?owner[it.id]:addrOfTitle(it.title);if(!cid)continue;
+        try{const to=await addrFolderId(cid,sub);const isF=it.mimeType===FOLDER;
+          if(isF&&same(it.title,state.clients[cid].name)){
             for(const ch of await gdList(it.id)){await gdMove(ch.id,to);moved++;}
             if(!(await gdList(it.id)).length)await mcp.callTool(GD,'trash_file',{fileId:it.id});}
           else{await gdMove(it.id,to);moved++;}}
         catch(e){if(e&&HARD.includes(e.code))throw e;failed++;}}
-      try{if(!(await gdList(of.id)).length)await mcp.callTool(GD,'trash_file',{fileId:of.id});}catch(e){}}
-    put('meta','drivesort',{at:Date.now(),map:done});
-    if(!quiet)toast(failed?moved+' files sorted · '+failed+' could not be moved':moved?moved+' files sorted into address folders':'Everything is already in its address folder');}
+      if(!keep){try{if(!(await gdList(of.id)).length)await mcp.callTool(GD,'trash_file',{fileId:of.id});}catch(e){}}}
+    put('meta','drivesort',{at:Date.now(),map:done,skipped});
+    if(!quiet){const line='Moved '+moved+' · uploaded '+uploaded+' · skipped '+skipped+(failed?' · '+failed+' could not be moved':'');
+      if(skipped)msgSheet('Sort files',line+'. '+skipped+' file'+(skipped===1?' is':'s are')+' still in your old TimeRecorderClaude folder. This app is only allowed to touch files it made itself, so it left '+(skipped===1?'it':'them')+' there and made no folders for '+(skipped===1?'it':'them')+'. To bring copies across, restore the “TimeRecorderBot files import” file (Manage jobs → Restore from a backup file).');
+      else toast(line);}}
   catch(e){if(!quiet){const c=e&&e.code;toast(c==='not_in_manifest'||c==='approval_required'?'The app needs your OK to move files in Google Drive. Tap again and choose Allow.':mcpMsg(e,'Sorting didn\'t finish. Tap to try again.'));}
     if(Object.keys(done).length)put('meta','drivesort',{at:(state.meta.drivesort||{}).at||0,map:done});}
   finally{sortBusy=false;if(b){b.disabled=!mcp;b.textContent='Sort files into address folders';}}}
@@ -1926,7 +1941,7 @@ async function previewRestore(fid,label){
     }catch(e){bkBusy=false;msgSheet('Restore',mcpMsg(e,'Couldn\'t save a safety backup first, so nothing was changed. Try again.'));return;}
     btn.textContent='Restoring…';
     try{
-      const want={client:data.clients||{},entry:data.entries||{},material:data.materials||{}};if(data.estimates)want.estimate=data.estimates;
+      const want={client:data.clients||{},entry:data.entries||{},material:data.materials||{}};if(data.estimates)want.estimate=data.estimates;if(data.invoiceFiles)want.invfile=data.invoiceFiles;
       for(const kind of Object.keys(want)){const curB=bucket(kind);
         for(const id of Object.keys(curB))if(!(id in want[kind]))remove(kind,id);
         for(const [id,o] of Object.entries(want[kind]))put(kind,id,o);}
@@ -2462,7 +2477,9 @@ $('#lf-go').addEventListener('click',async()=>{
 });
 $('#lf-rs').addEventListener('click',()=>$('#lf-file').click());
 $('#lf-file').addEventListener('change',async ev=>{const f=ev.target.files&&ev.target.files[0];ev.target.value='';if(!f)return;
-  let data;try{data=JSON.parse(await f.text());if(!data||(data.app!=='Time Recorder'&&data.app!=='TimeRecorderClaude')||typeof data.entries!=='object')throw {code:'bad_file'};}
+  let data;try{data=JSON.parse(await f.text());}catch(e){msgSheet('Restore','This file isn\'t a TimeRecorderClaude backup.');return;}
+  if(data&&data.kind==='timerecorderbot-files'){importFiles(data);return;}
+  try{if(!data||(data.app!=='Time Recorder'&&data.app!=='TimeRecorderClaude')||typeof data.entries!=='object')throw {code:'bad_file'};}
   catch(e){msgSheet('Restore','This file isn\'t a TimeRecorderClaude backup.');return;}
   const label=(f.name||'Backup').replace(/^(Time Recorder|TimeRecorderClaude) backup /,'').replace(/\.json$/,'');
   const nC=Object.keys(data.clients||{}).length,nE=Object.keys(data.entries||{}).length,nM=Object.keys(data.materials||{}).length;
@@ -2491,6 +2508,40 @@ $('#lf-file').addEventListener('change',async ev=>{const f=ev.target.files&&ev.t
     }catch(e){msgSheet('Restore','Restore stopped partway. Try again.');}
   });
 });
+/* ---------- add copies of files from the old TimeRecorderClaude folder (a "TimeRecorderBot files import" file).
+   Only links files to receipts / invoices; hours, clients and costs are not changed. The files then upload into
+   TimeRecorderBot → Clients/Jobs → <address> → Receipts / Invoices, made by this app. ---------- */
+function importPlan(data){const mats=data.materials||{},invs=data.invoiceFiles||{},lf=data.localFiles||{};const plan={mats:[],invs:[],missing:0,already:0};
+  for(const [id,x] of Object.entries(mats)){const m=state.materials[id];if(!m||!lf[x.fileId]){plan.missing++;continue;}
+    if(m.fileId||(m.driveId&&m.driveId!=='saved'&&m.driveId!==x.from)){plan.already++;continue;}plan.mats.push([id,x]);}
+  for(const [id,x] of Object.entries(invs)){const cur=state.invfiles[id];if(!lf[x.fileId]||!x.record||!state.clients[x.record.clientId]){plan.missing++;continue;}
+    if(cur&&(cur.fileId||(cur.driveId&&cur.driveId!==x.from))){plan.already++;continue;}plan.invs.push([id,x]);}
+  return plan;}
+function importFiles(data){const plan=importPlan(data),lf=data.localFiles||{};
+  const nN=plan.mats.filter(([,x])=>x.noted&&lf[x.noted.fileId]).length;
+  if(!plan.mats.length&&!plan.invs.length){msgSheet('Add files','Nothing to add: '+(plan.already?'these files are already in the app.':'this file doesn\'t match the receipts and invoices in the app.'));return;}
+  const by={};plan.mats.forEach(([id])=>{const c=state.clients[state.materials[id].clientId];const k=c?c.name:'No job';by[k]=by[k]||[0,0];by[k][0]++;});
+  plan.invs.forEach(([,x])=>{const c=state.clients[x.record.clientId];const k=c?c.name:'No job';by[k]=by[k]||[0,0];by[k][1]++;});
+  openSheet(`<h3>Add files from the old folder?</h3>
+    <div class="rl">${Object.entries(by).map(([k,v])=>`<div class="h">${esc(k)}</div><div class="ln">${esc(v[0]+' receipt'+(v[0]===1?'':'s')+' | '+v[1]+' invoice'+(v[1]===1?'':'s'))}</div>`).join('')}</div>
+    <p class="hint">${esc((plan.mats.length+plan.invs.length+nN)+' files are added to the app and then put in Google Drive → TimeRecorderBot → Clients/Jobs → each address. Your hours, clients and costs are not changed.'+(plan.already?' '+plan.already+' are already in the app and are left as they are.':''))}</p>
+    <div class="btns"><button class="btn primary" id="if-do">Add files</button><button class="btn" id="if-no">Cancel</button></div>`);
+  $('#if-no').addEventListener('click',closeSheet);
+  const btn=$('#if-do');btn.addEventListener('click',async()=>{btn.disabled=true;btn.textContent='Adding…';
+    try{try{localStorage.setItem(LS+'.beforeImport',JSON.stringify(state));}catch(e){}
+      const blob=id=>blobOfB64(lf[id].data,lf[id].type);let n=0;
+      for(const [id,x] of plan.mats){await window.__trFiles.put(x.fileId,blob(x.fileId));
+        const nm=Object.assign({},state.materials[id],{fileId:x.fileId,fileType:x.fileType||lf[x.fileId].type});delete nm.driveId;
+        if(x.noted&&lf[x.noted.fileId]){await window.__trFiles.put(x.noted.fileId,blob(x.noted.fileId));nm.notedFileId=x.noted.fileId;delete nm.notedId;}
+        state.materials[id]=nm;n++;}
+      for(const [id,x] of plan.invs){await window.__trFiles.put(x.fileId,blob(x.fileId));
+        const rec=Object.assign({},x.record,{fileId:x.fileId});delete rec.driveId;state.invfiles[id]=rec;n++;}
+      saveLocal();closeSheet();render();renderBackup();
+      if(mcp&&!bkBusy){toast(n+' files added · putting them in Google Drive…');await runBackup(false);}
+      else if(mcp)toast(n+' files added. They go to Google Drive after this backup finishes.');
+      else msgSheet('Files added',n+' files are in the app now. Tap Connect Google Drive in Manage jobs and they are put in each address folder.');
+    }catch(e){msgSheet('Add files','Adding stopped partway. Try the file again — files already added are skipped.');}
+  });}
 /* ---------- hooks for Google Drive storage (drive.js) ---------- */
 window.__trMsg=(t,m)=>msgSheet(t,m);
 window.__trApp={hasLocalFiles:()=>Object.values(state.materials).some(m=>m&&m.fileId)||Object.values(state.invfiles).some(f=>f&&f.fileId),
