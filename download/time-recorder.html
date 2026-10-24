@@ -2,6 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
+<script>/* Google Drive: paste your Google OAuth client ID between the quotes (Google Cloud → APIs & Services → Credentials). Until then the app only saves on this phone. */window.GOOGLE_CLIENT_ID='159776016636-plusfpg3g2fmhcm4rkrr5bt5ie82knre.apps.googleusercontent.com';</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Time Recorder</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -665,6 +666,8 @@ button.job-c{align-self:flex-start;padding:2px 0;min-height:0}
     <div class="section">
       <h2>Backup</h2>
       <div class="rl" id="bk-out"></div>
+      <button class="btn primary" id="gd-connect">Connect Google Drive</button>
+      <p class="hint" id="gd-note"></p>
       <button class="btn primary" id="bk-go">Backup to Google Drive</button>
       <button class="btn" id="rs-go">Restore from a backup</button>
       <button class="btn" id="sd-go">Sort files into address folders</button>
@@ -673,7 +676,7 @@ button.job-c{align-self:flex-start;padding:2px 0;min-height:0}
       <button class="btn" id="lf-go">Backup to a file on this phone</button>
       <button class="btn" id="lf-rs">Restore from a backup file</button>
       <input id="lf-file" type="file" accept="application/json,.json" hidden>
-      <p class="hint">Google Drive backup only works when the app is opened inside Claude. On this phone, save a backup file now and then (Save to Files / iCloud) and restore it here. A Google Drive backup .json from the Claude version can be restored here too.</p>
+      <p class="hint">A backup file works without Google Drive too: save one now and then (Save to Files / iCloud) and restore it here. A backup .json from the Claude version can be restored here too.</p>
     </div>
   </section>
 </main>
@@ -730,13 +733,15 @@ button.job-c{align-self:flex-start;padding:2px 0;min-height:0}
       document.body.appendChild(a);a.click();setTimeout(function(){a.remove();URL.revokeObjectURL(u);},60000);return Promise.resolve();}
   }};
   window.__trDownloads=downloads;
-  /* Claude-only capabilities that have no on-phone equivalent: account database sync, Google Drive (MCP) and Claude AI (sample) */
+  /* account sync and Google Drive come from drive.js; Claude AI (sample) has no on-phone equivalent */
   var unavailable=function(n){return Promise.reject({code:'not_available',message:n+' needs Claude'});};
   window.claude={use:function(name){
     if(name==='downloads')return Promise.resolve(downloads);
     if(name==='assets')return Promise.resolve(assets);
-    if(name==='db'||name==='user')return Promise.resolve(null); /* data stays in this phone's storage */
-    return unavailable(name); /* 'mcp' (Google Drive) and 'sample' (Claude AI) */
+    var D=window.__trDrive; /* Google Drive (see drive.js): only once a Google client ID is set */
+    if(name==='db'||name==='user')return Promise.resolve(D&&D.ready?D[name]:null); /* otherwise data stays in this phone's storage */
+    if(name==='mcp'&&D&&D.ready)return D.whenConnected.then(function(){return D.mcp;});
+    return unavailable(name); /* 'sample' (Claude AI) */
   }};
   /* fetch('/_blob/<id>') → file from IndexedDB; fetch('app-copy.html') → this page itself */
   var nf=window.fetch.bind(window);
@@ -754,6 +759,250 @@ button.job-c{align-self:flex-start;padding:2px 0;min-height:0}
     window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}
   /* ask the browser to keep this site's storage (not cleared when space is low) */
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});}catch(e){}
+})();
+
+/* ===== Google Drive storage: everything goes in a "TimeRecorderBot" folder in your Google Drive =====
+   Uses ONLY the scope https://www.googleapis.com/auth/drive.file : the app can only see files it made itself.
+   Every file and folder it makes is tagged appProperties {app:'timerecorderbot'} and every read, move or bin
+   checks that tag first, so nothing else in your Drive (like an old TimeRecorderClaude folder) is ever touched.
+   The phone keeps a full copy (localStorage + IndexedDB) so the app works offline; changes sync when online. */
+(function(){
+  var CID=String(window.GOOGLE_CLIENT_ID||'').trim();
+  var READY=!!CID&&CID!=='PASTE_CLIENT_ID'&&/^https?:$/.test(location.protocol); /* Google sign-in needs the app's web address (not a file opened from Files) */
+  var SCOPE='https://www.googleapis.com/auth/drive.file';
+  var TAG='timerecorderbot',ROOT='TimeRecorderBot',FOLDER='application/vnd.google-apps.folder';
+  var SUBS=['App','Backups','Clients/Jobs','Receipts','Xero packs'];
+  var API='https://www.googleapis.com/drive/v3/files',UP='https://www.googleapis.com/upload/drive/v3/files';
+  var FIELDS='id,name,mimeType,createdTime,modifiedTime,webViewLink,parents,appProperties,trashed,size';
+  var LS='timeRecorder.v1',K=LS+'.gd.';
+  var files=window.__trFiles;
+  function lsGet(k){try{return localStorage.getItem(K+k);}catch(e){return null;}}
+  function lsSet(k,v){try{if(v==null)localStorage.removeItem(K+k);else localStorage.setItem(K+k,v);}catch(e){}}
+  function lsJ(k){try{return JSON.parse(lsGet(k)||'null');}catch(e){return null;}}
+  function q(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
+  var MINE="appProperties has { key='app' and value='"+TAG+"' }";
+  function err(code,message){return {code:code,message:message||code};}
+
+  /* ---------- sign-in (Google Identity Services token client) ---------- */
+  var tok=lsJ('token'),need=false,gisP=null,client=null,waiters=[],asking=false;
+  function tokenOk(){return !!(tok&&tok.t&&tok.exp-60000>Date.now());}
+  function connected(){return READY&&lsGet('on')==='1';}
+  function gisReady(){return !!(window.google&&google.accounts&&google.accounts.oauth2);}
+  function loadGis(){if(gisP)return gisP;gisP=new Promise(function(res,rej){if(gisReady())return res();
+    var s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;
+    s.onload=function(){gisReady()?res():(gisP=null,rej(err('server_unavailable')));};s.onerror=function(){gisP=null;rej(err('server_unavailable','Google sign-in did not load'));};
+    document.head.appendChild(s);});return gisP;}
+  function flush(e){asking=false;var w=waiters;waiters=[];w.forEach(function(f){f(e);});}
+  function onTok(r){
+    if(r&&r.access_token&&(!google.accounts.oauth2.hasGrantedAllScopes||google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE))){
+      tok={t:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000};lsSet('token',JSON.stringify(tok));need=false;flush(null);}
+    else flush(err(r&&r.error==='access_denied'?'declined':'needs_reauth',r&&(r.error_description||r.error)));}
+  function getClient(){if(!client)client=google.accounts.oauth2.initTokenClient({client_id:CID,scope:SCOPE,include_granted_scopes:false,
+    callback:onTok,error_callback:function(e){flush(err('needs_reauth',(e&&e.type)||'popup'));}});return client;}
+  /* call straight from a tap so the Google window is allowed to open; prompt '' = no questions after the first OK */
+  function requestToken(first){return new Promise(function(res,rej){
+    if(!READY)return rej(err('not_set_up'));
+    if(!gisReady()){loadGis().then(function(){requestToken(first).then(res,rej);},rej);return;}
+    var done=false,to=setTimeout(function(){if(done)return;done=true;var i=waiters.indexOf(cb);if(i>=0)waiters.splice(i,1);if(!waiters.length)asking=false;rej(err('needs_reauth','timeout'));},first?300000:15000);
+    function cb(e){if(done)return;done=true;clearTimeout(to);e?rej(e):res(tok.t);}
+    waiters.push(cb);if(asking&&!first)return;asking=true;
+    try{getClient().requestAccessToken({prompt:first?'consent':''});}catch(e){flush(err('needs_reauth',String(e&&e.message||e)));}});}
+  var silentTried=0;
+  function getToken(){if(tokenOk())return Promise.resolve(tok.t);
+    if(!connected())return Promise.reject(err('server_not_connected'));
+    if(Date.now()-silentTried<5*60000&&!asking){setNeed(true);return Promise.reject(err('needs_reauth'));}
+    silentTried=Date.now();return requestToken(false).catch(function(e){setNeed(true);throw e&&e.code?e:err('needs_reauth');});}
+  function setNeed(v){if(need!==v){need=v;ui();}}
+
+  /* ---------- Drive REST v3 ---------- */
+  function api(method,url,body,headers,again){
+    if(navigator.onLine===false)return Promise.reject(err('server_unavailable','offline'));
+    return getToken().then(function(t){
+      return fetch(url,{method:method,headers:Object.assign({Authorization:'Bearer '+t},headers||{}),body:body}).catch(function(e){throw err('server_unavailable',String(e&&e.message||e));})
+      .then(function(r){
+        if(r.ok)return r;
+        if(r.status===401){tok=null;lsSet('token',null);if(!again){silentTried=0;return getToken().then(function(){return api(method,url,body,headers,true);});}setNeed(true);throw err('needs_reauth');}
+        return r.text().catch(function(){return '';}).then(function(tx){
+          if(r.status===403&&/insufficient|scope|authError/i.test(tx)){setNeed(true);throw err('needs_reauth',tx.slice(0,200));}
+          if(r.status===404)throw err('not_found','Drive file not found');
+          if(r.status===429||r.status>=500||(r.status===403&&/rate|quota/i.test(tx)))throw err('server_unavailable',tx.slice(0,200));
+          throw err('tool_error','Drive '+r.status+' '+tx.slice(0,200));});});});}
+  function J(r){return r.json();}
+  function out(f){if(!f)return f;var link=f.webViewLink||(f.mimeType===FOLDER?'https://drive.google.com/drive/folders/':'https://drive.google.com/file/d/')+f.id+(f.mimeType===FOLDER||f.webViewLink?'':'/view');
+    return {id:f.id,title:f.name,name:f.name,mimeType:f.mimeType,createdTime:f.createdTime,modifiedTime:f.modifiedTime,viewUrl:link,parentId:(f.parents||[])[0]||null,size:f.size};}
+  function list(query,pageSize,pageToken,orderBy){
+    var u=API+'?spaces=drive&fields='+encodeURIComponent('nextPageToken,files('+FIELDS+')')+'&pageSize='+(pageSize||50)+'&q='+encodeURIComponent(query)+(orderBy?'&orderBy='+encodeURIComponent(orderBy):'')+(pageToken?'&pageToken='+encodeURIComponent(pageToken):'');
+    return api('GET',u).then(J).then(function(r){return {files:(r.files||[]).filter(isMine),nextPageToken:r.nextPageToken||null};});}
+  function isMine(f){return !!(f&&f.appProperties&&f.appProperties.app===TAG);}
+  var mine={};
+  /* safety check: only ever touch files this app made */
+  function check(id){if(!id||typeof id!=='string')return Promise.reject(err('tool_error','no file id'));
+    if(mine[id])return Promise.resolve(mine[id]);
+    return api('GET',API+'/'+encodeURIComponent(id)+'?fields='+encodeURIComponent(FIELDS)).then(J).then(function(f){
+      if(!isMine(f))throw err('not_app_file','This file was not made by the app, so it is left alone');mine[id]=f;return f;});}
+  function multipart(method,url,meta,blob){var b='trb'+Math.random().toString(36).slice(2);
+    var body=new Blob(['--'+b+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+b+'\r\nContent-Type: '+(blob.type||'application/octet-stream')+'\r\n\r\n',blob,'\r\n--'+b+'--\r\n']);
+    return api(method,url,body,{'Content-Type':'multipart/related; boundary='+b}).then(J).then(function(f){mine[f.id]=f;return f;});}
+  /* folders: one at a time, so two parts of the app never make the same folder twice */
+  var lock=Promise.resolve(),fcache={};
+  function locked(fn){var p=lock.then(fn,fn);lock=p.catch(function(){});return p;}
+  function rootFolder(){return folder(ROOT,null);}
+  function folder(name,parentId){var k=(parentId||'')+'|'+name;
+    return locked(function(){if(fcache[k])return fcache[k];
+      var qq="name = '"+q(name)+"' and mimeType = '"+FOLDER+"' and trashed = false and "+MINE+" and "+(parentId?"'"+q(parentId)+"' in parents":"appProperties has { key='role' and value='root' }");
+      return list(qq,5,null,'createdTime').then(function(r){if(r.files[0])return r.files[0];
+        var md={name:name,mimeType:FOLDER,appProperties:{app:TAG,role:parentId?'folder':'root'}};if(parentId)md.parents=[parentId];
+        return api('POST',API+'?fields='+encodeURIComponent(FIELDS),JSON.stringify(md),{'Content-Type':'application/json; charset=UTF-8'}).then(J);})
+      .then(function(f){mine[f.id]=f;fcache[k]=f;return f;});});}
+  function ensureFolders(){return rootFolder().then(function(r){var p=Promise.resolve();SUBS.forEach(function(n){p=p.then(function(){return folder(n,r.id);});});return p.then(function(){return r;});});}
+  function parentOk(pid){return pid?check(pid).then(function(f){if(f.mimeType!==FOLDER)throw err('tool_error','not a folder');return pid;}):rootFolder().then(function(r){return r.id;});}
+  function b64ToBlob(b64,type){var bin=atob(b64),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new Blob([u],{type:type||'application/octet-stream'});}
+  function blobToB64(b){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(String(r.result).split(',')[1]||'');};r.onerror=function(){rej(r.error);};r.readAsDataURL(b);});}
+  function cacheable(t){return !/json|text\/plain|text\/csv|text\/html/.test(t||'');}
+
+  /* ---------- the Google Drive tools the app already calls (same names and answers as before) ---------- */
+  var tools={
+    search_files:function(a){var s=String(a.query||'').replace(/\bparentId\s*=\s*'((?:\\.|[^'\\])*)'/g,"'$1' in parents").replace(/\btitle\s+(=|contains)\s/g,'name $1 ');
+      return list((s?'('+s+') and ':'')+'trashed = false and '+MINE,Math.min(a.pageSize||50,100),a.pageToken).then(function(r){return {files:r.files.map(out),nextPageToken:r.nextPageToken};});},
+    create_file:function(a){var title=String(a.title||'Untitled');
+      if(a.mimeType===FOLDER){if(!a.parentId&&title===ROOT)return rootFolder().then(out);return parentOk(a.parentId).then(function(pid){return folder(title,pid);}).then(out);}
+      var type=a.contentMimeType||'application/octet-stream',blob;
+      if(a.textContent!=null)blob=new Blob([String(a.textContent)],{type:a.contentMimeType||'text/plain'});
+      else if(a.base64Content&&a.base64Content.$file)blob=a.base64Content.$file.data,type=a.contentMimeType||blob.type||type;
+      else if(typeof a.base64Content==='string')blob=b64ToBlob(a.base64Content,type);
+      else blob=new Blob([],{type:type});
+      if(blob.type!==type)blob=new Blob([blob],{type:type});
+      return parentOk(a.parentId).then(function(pid){return multipart('POST',UP+'?uploadType=multipart&fields='+encodeURIComponent(FIELDS),{name:title,mimeType:type,parents:[pid],appProperties:{app:TAG}},blob);})
+        .then(function(f){if(files&&cacheable(type))files.put('drive:'+f.id,blob).catch(function(){});return out(f);});},
+    download_file_content:function(a){var id=a.fileId;
+      var fromCache=files?files.get('drive:'+id).catch(function(){return null;}):Promise.resolve(null);
+      return fromCache.then(function(hit){if(hit)return hit;
+        return check(id).then(function(f){return api('GET',API+'/'+encodeURIComponent(id)+'?alt=media').then(function(r){return r.blob();}).then(function(b){
+          var t=f.mimeType||b.type;if(b.type!==t)b=new Blob([b],{type:t});if(files&&cacheable(t))files.put('drive:'+id,b).catch(function(){});return b;});});})
+      .then(function(b){return blobToB64(b).then(function(c){return {content:c,mimeType:b.type};});});},
+    trash_file:function(a){return check(a.fileId).then(function(){return api('PATCH',API+'/'+encodeURIComponent(a.fileId)+'?fields=id',JSON.stringify({trashed:true}),{'Content-Type':'application/json'}).then(J);})
+      .then(function(){delete mine[a.fileId];if(files)files.del('drive:'+a.fileId).catch(function(){});Object.keys(fcache).forEach(function(k){if(fcache[k].id===a.fileId)delete fcache[k];});return {ok:true};});},
+    update_file:function(a){return check(a.fileId).then(function(f){
+        var md={};if(a.title)md.name=String(a.title);
+        var go=function(extra){return api('PATCH',API+'/'+encodeURIComponent(a.fileId)+'?fields='+encodeURIComponent(FIELDS)+(extra||''),JSON.stringify(md),{'Content-Type':'application/json'}).then(J);};
+        if(!a.parentId)return go();
+        return check(a.parentId).then(function(p){if(p.mimeType!==FOLDER)throw err('tool_error','not a folder');var old=(f.parents||[]).filter(function(x){return x!==a.parentId;});
+          return go('&addParents='+encodeURIComponent(a.parentId)+(old.length?'&removeParents='+encodeURIComponent(old.join(',')):''));});})
+      .then(function(f){mine[f.id]=f;Object.keys(fcache).forEach(function(k){if(fcache[k].id===f.id)delete fcache[k];});return out(f);});}
+  };
+  var mcp={
+    callTool:function(server,tool,args){if(server!=='Google Drive')return Promise.reject(err('not_in_manifest'));
+      if(!tools[tool])return Promise.reject(err('tool_error','unknown tool '+tool));
+      try{return tools[tool](args||{}).then(function(p){return {payload:p};});}catch(e){return Promise.reject(err('tool_error',String(e&&e.message||e)));}},
+    listTools:function(){return Promise.resolve({fileArgs:true,tools:Object.keys(tools)});}
+  };
+
+  /* ---------- your data: one file (TimeRecorderBot → App → TimeRecorderBot data.json), kept in step with this phone ---------- */
+  var applying=false,coll=null,handler=null,pendingShown=false,syncing=false,again=false,pushT=null,lastOk=+lsGet('lastok')||0,lastErr='';
+  function readLocal(){try{var d=JSON.parse(localStorage.getItem(LS)||'null')||{};return {clients:d.clients||{},entries:d.entries||{},materials:d.materials||{},meta:d.meta||{},invfiles:d.invfiles||{},estimates:d.estimates||{}};}catch(e){return {clients:{},entries:{},materials:{},meta:{},invfiles:{},estimates:{}};}}
+  function hashOf(s){var t=JSON.stringify([s.clients,s.entries,s.materials,s.meta,s.invfiles,s.estimates]),h=5381;for(var i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))|0;return String(h);}
+  function isEmpty(s){return !Object.keys(s.clients).length&&!Object.keys(s.entries).length&&!Object.keys(s.materials).length&&!Object.keys(s.invfiles).length&&!Object.keys(s.estimates).length;}
+  function toFile(s,extra){return Object.assign({app:'TimeRecorderClaude',version:1,exportedAt:new Date().toISOString(),clients:s.clients,entries:s.entries,materials:s.materials,invoiceFiles:s.invfiles,estimates:s.estimates,meta:s.meta},extra||{});}
+  function fromFile(d){return {clients:d.clients||{},entries:d.entries||{},materials:d.materials||{},meta:d.meta||{},invfiles:d.invoiceFiles||d.invfiles||{},estimates:d.estimates||{}};}
+  function dirty(){var sy=lsJ('synced');return !sy||sy.hash!==hashOf(readLocal());}
+  /* notice every change the app saves on this phone */
+  try{var sp=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){sp.call(this,k,v);
+    if(k===LS&&!applying&&this===window.localStorage){try{sp.call(this,K+'changedAt',String(Date.now()));}catch(e){}changed();}};}catch(e){}
+  function changed(){if(!coll)return;if(!pendingShown){pendingShown=true;setTimeout(function(){emit(true);},0);}schedule(3000);}
+  function schedule(ms){clearTimeout(pushT);pushT=setTimeout(sync,ms);}
+  function emit(pending){if(!handler)return;var s=readLocal(),docs=[];
+    [['client','clients'],['entry','entries'],['material','materials'],['meta','meta'],['invfile','invfiles'],['estimate','estimates']].forEach(function(p){
+      Object.keys(s[p[1]]).forEach(function(id){var o=Object.assign({},s[p[1]][id],{kind:p[0]});docs.push({id:id,data:function(){return o;}});});});
+    applying=true;try{handler({empty:!docs.length,docs:docs,metadata:{hasPendingWrites:!!pending}});}catch(e){console.warn('sync view',e);}finally{applying=false;}
+    pendingShown=!!pending;ui();}
+  function applyRemote(d){var s=fromFile(d);applying=true;try{localStorage.setItem(LS,JSON.stringify(s));}catch(e){}finally{applying=false;}
+    lsSet('synced',JSON.stringify({fileId:lsJ('synced')&&lsJ('synced').fileId,savedAt:String(d.savedAt||''),hash:hashOf(s)}));emit(false);}
+  function stamp(t){var d=new Date(t),p=function(n){return String(n).padStart(2,'0');};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+'-'+p(d.getMinutes());}
+  /* never lose data: before one version replaces the other, the other is saved as a backup you can restore */
+  function safety(s,label){try{localStorage.setItem(K+'safety',JSON.stringify(toFile(s,{label:label})));}catch(e){}
+    return rootFolder().then(function(r){return folder('Backups',r.id);}).then(function(b){
+      return tools.create_file({title:'TimeRecorderBot backup '+stamp(Date.now())+' ('+label+').json',parentId:b.id,textContent:JSON.stringify(toFile(s),null,1),contentMimeType:'application/json'});});}
+  function stateFile(){var sy=lsJ('synced');
+    var byId=sy&&sy.fileId?api('GET',API+'/'+encodeURIComponent(sy.fileId)+'?fields='+encodeURIComponent(FIELDS)).then(J).then(function(f){if(!isMine(f))throw err('not_app_file');mine[f.id]=f;return f;}).then(function(f){return f.trashed?null:f;},function(e){if(e&&(e.code==='not_found'||e.code==='not_app_file'))return null;throw e;}):Promise.resolve(null);
+    return byId.then(function(f){if(f)return f;return list("appProperties has { key='kind' and value='state' } and trashed = false and "+MINE,10,null,'modifiedTime desc').then(function(r){return r.files[0]||null;});});}
+  function download(id){return api('GET',API+'/'+encodeURIComponent(id)+'?alt=media').then(function(r){return r.text();}).then(function(t){var d=JSON.parse(t);if(!d||typeof d.entries!=='object')throw err('tool_error','bad data file');return d;});}
+  function push(fileId,s,h){var at=Date.now(),blob=new Blob([JSON.stringify(toFile(s,{kind:'timerecorderbot-state',savedAt:at}))],{type:'application/json'});
+    var md={appProperties:{app:TAG,kind:'state',savedAt:String(at)}};
+    var p=fileId?multipart('PATCH',UP+'/'+encodeURIComponent(fileId)+'?uploadType=multipart&fields='+encodeURIComponent(FIELDS),md,blob)
+      :rootFolder().then(function(r){return folder('App',r.id);}).then(function(a){md.name='TimeRecorderBot data.json';md.mimeType='application/json';md.parents=[a.id];
+        return multipart('POST',UP+'?uploadType=multipart&fields='+encodeURIComponent(FIELDS),md,blob);});
+    return p.then(function(f){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:String(at),hash:h}));});}
+  function sync(){
+    if(!coll||!connected())return Promise.resolve();
+    if(syncing){again=true;return Promise.resolve();}
+    if(navigator.onLine===false){emitIf();return Promise.resolve();}
+    syncing=true;again=false;
+    var s=readLocal(),h=hashOf(s),sy=lsJ('synced')||{};
+    return getToken().then(function(){return stateFile();}).then(function(f){
+      var localDirty=sy.hash!==h;
+      if(!f){if(isEmpty(s)&&!sy.fileId){lsSet('synced',JSON.stringify({fileId:null,savedAt:'',hash:h}));return null;}return push(null,s,h);}
+      var rAt=String((f.appProperties||{}).savedAt||''),remoteChanged=rAt!==String(sy.savedAt||'')||f.id!==sy.fileId;
+      if(!remoteChanged)return localDirty?push(f.id,s,h):null;
+      return download(f.id).then(function(d){var rs=fromFile(d);
+        if(hashOf(rs)===h){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:rAt,hash:h}));return;}
+        if(isEmpty(s)||!localDirty){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:rAt,hash:sy.hash}));applyRemote(d);return;}
+        if(isEmpty(rs))return push(f.id,s,h);
+        /* both changed: the newest wins, the other is kept as a backup */
+        var localAt=+lsGet('changedAt')||0;
+        if(localAt>=(+rAt||0))return safety(rs,'other device').then(function(){return push(f.id,s,h);});
+        return safety(s,'this phone').then(function(){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:rAt,hash:sy.hash}));applyRemote(d);});});
+    }).then(function(){syncing=false;lastErr='';lastOk=Date.now();lsSet('lastok',String(lastOk));
+      if(again||dirty()){again=false;schedule(1500);emitIf();}else emit(false);afterSync();},
+    function(e){syncing=false;lastErr=(e&&e.code)||'error';console.warn('Drive sync waiting:',lastErr,e&&e.message||'');emitIf();ui();
+      if(lastErr==='server_unavailable')schedule(60000);});}
+  function emitIf(){if(handler&&!pendingShown&&dirty())emit(true);else ui();}
+  /* receipts/photos that had to stay on the phone (offline) move to Drive once it answers again */
+  var lastMove=0;
+  function afterSync(){var A=window.__trApp;if(!A||!A.hasLocalFiles||!A.hasLocalFiles())return;if(Date.now()-lastMove<10*60000)return;lastMove=Date.now();
+    setTimeout(function(){try{A.moveLocalFiles();}catch(e){}},2000);}
+  var collection={
+    onSnapshot:function(fn){handler=fn;sync().then(function(){if(!lastOk||lastErr)emit(dirty());});return function(){handler=null;};},
+    doc:function(){return {set:function(){changed();return Promise.resolve();},delete:function(){changed();return Promise.resolve();}};}
+  };
+
+  /* ---------- hand Drive to the app once you're connected ---------- */
+  var resolveOn,onP=new Promise(function(r){resolveOn=r;});
+  function goLive(){resolveOn(true);}
+  window.__trDrive={mcp:mcp,ready:READY,
+    db:{collection:function(){coll=collection;return coll;}},
+    user:{id:function(){return onP.then(function(){return 'drive';});}},
+    whenConnected:onP};
+  function connect(){
+    if(!READY){window.__trMsg&&window.__trMsg('Google Drive','Google Drive isn\'t set up in this copy of the app yet. It needs a Google client ID first (see GOOGLE_CLIENT_ID at the top of index.html).');return;}
+    var first=lsGet('on')!=='1';
+    setBusy(true);
+    requestToken(first).then(function(){lsSet('on','1');need=false;silentTried=0;return ensureFolders();})
+      .then(function(){setBusy(false);goLive();ui();sync();})
+      .catch(function(e){setBusy(false);ui();var c=e&&e.code;
+        if(c!=='declined'&&window.__trMsg)window.__trMsg('Google Drive',c==='server_unavailable'?'Google didn\'t answer. Check your connection and try again.':'Couldn\'t connect to Google Drive. Tap Connect Google Drive to try again.');});}
+  var busy=false;function setBusy(v){busy=v;ui();}
+  function ago(t){var d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
+  function ui(){var b=document.getElementById('gd-connect'),n=document.getElementById('gd-note');if(!b||!n)return;
+    var on=connected(),ok=on&&tokenOk()&&!need;
+    b.hidden=ok;b.disabled=busy;b.textContent=busy?'Connecting to Google Drive…':on?'Reconnect Google Drive':'Connect Google Drive';
+    n.textContent=!READY?'Google Drive isn\'t set up yet in this copy of the app (no Google client ID), so everything is only saved on this phone.'
+      :!on?'Connect Google Drive to keep everything in a TimeRecorderBot folder in your Google Drive. The app can only see the files it makes itself.'
+      :!ok?'Google Drive needs reconnecting. Your changes are safe on this phone and go to Drive after you tap Reconnect Google Drive.'
+      :'Google Drive connected · everything is saved in the TimeRecorderBot folder.'+(navigator.onLine===false?' Offline now, changes go to Drive when you\'re back online.':lastErr&&lastErr!=='needs_reauth'?' Last sync didn\'t finish, it tries again by itself.':lastOk?' Last synced '+ago(lastOk)+'.':'');}
+  window.__trDriveUi=ui;
+  document.addEventListener('click',function(e){var t=e.target&&e.target.closest&&e.target.closest('#gd-connect');if(t){e.preventDefault();connect();return;}
+    /* token runs out after an hour: a tap on a Drive button (or the sync note) gets a fresh one with no questions */
+    if(connected()&&!tokenOk()&&!asking&&e.target.closest&&e.target.closest('#bk-go,#rs-go,#sd-go,#ap-go,#sync,[data-jpack],#pk-go')){silentTried=Date.now();requestToken(false).then(function(){need=false;ui();sync();},function(){setNeed(true);});}},true);
+  window.addEventListener('online',function(){ui();schedule(1000);});
+  window.addEventListener('offline',ui);
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){ui();schedule(1500);}});
+  setInterval(function(){if(document.visibilityState!=='hidden')sync();},120000);
+  window.addEventListener('pagehide',function(){if(dirty())sync();});
+  document.addEventListener('DOMContentLoaded',ui);
+  if(READY){loadGis().catch(function(){});
+    if(connected()){goLive();
+      /* reopening the app: try to get a new token quietly (works when the browser allows it, otherwise one tap on Reconnect) */
+      if(!tokenOk())loadGis().then(function(){silentTried=Date.now();return requestToken(false);}).then(function(){need=false;ui();sync();},function(){setNeed(true);});}}
 })();
 </script>
 <script>
@@ -1225,7 +1474,7 @@ function editMaterial(id,m){
   <div class="field filebox"><label for="x-file">Supplier invoice (photo or PDF)</label>
     ${(m.fileId||m.driveId)&&id?`<div class="cur">Attached: ${esc(m.fileName||'invoice')} <button type="button" class="inv" data-view="${esc(id)}">View</button></div>`:''}
     ${scanFile&&!id?`<div class="cur">Scanned: ${esc(scanFile.name||'receipt')} (saved with this cost)</div>`:''}
-    ${(mcp||assets)?`<input id="x-file" class="input" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,image/*"><p class="hint">Saved straight to your Google Drive (TimeRecorderClaude → Receipts).</p>`:'<p class="hint">Attaching files works when the app is opened in Claude, signed in.</p>'}</div>
+    ${(mcp||assets)?`<input id="x-file" class="input" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,image/*"><p class="hint">Saved straight to your Google Drive (TimeRecorderBot → Receipts).</p>`:'<p class="hint">Attaching files works when the app is opened in Claude, signed in.</p>'}</div>
   ${id&&m.fileType==='application/pdf'&&(m.driveId||m.fileId)&&mcp?`<div class="field filebox" id="x-notebox"><label for="x-wrong">Job note on the invoice</label>
     <p class="hint">Saves a copy of this invoice with a yellow note showing the job above. The original stays as it is.</p>
     ${m.notedId?`<div class="cur">Noted copy saved <button type="button" class="inv" data-view-noted="${esc(id)}">View</button></div>`:''}
@@ -1338,7 +1587,7 @@ function lastXeroContact(cid){const c=state.clients[cid];if(c&&c.xeroContact)ret
 function openPack(cid){const d=packData(cid);if(!d){toast('Nothing to invoice for this job yet');return;}
   const {x,c}=d,H=x.ms/3600000,files=x.mats.filter(([,m])=>m.fileId||m.driveId).length,today=sod(Date.now()),due=today+6*86400000;
   openSheet(`<h3>Invoice pack</h3>
-  <p class="hint" style="font-size:15px">For <b>${esc(c.name)}</b>, everything not invoiced yet. It goes into a new folder in Google Drive (TimeRecorderClaude → Xero packs).</p>
+  <p class="hint" style="font-size:15px">For <b>${esc(c.name)}</b>, everything not invoiced yet. It goes into a new folder in Google Drive (TimeRecorderBot → Xero packs).</p>
   <div class="pk-sum"><span>${esc(d.head)}</span><span><b>${esc(hrs(H))}</b> labour${x.mats.length?' · <b>'+x.mats.length+'</b> material cost'+(x.mats.length>1?'s':'')+' ('+files+' with receipt)':''}</span><span>Total <b>${esc(money.format(x.tot))}</b> incl GST</span></div>
   <div class="field"><label for="pk-c">Customer in Xero</label><input id="pk-c" class="input" value="${esc(lastXeroContact(cid))}" placeholder="Name exactly as in Xero, e.g. Chris Swift" autocomplete="off"></div>
   <div class="field"><label for="pk-n">Invoice number</label><input id="pk-n" class="input" value="${esc(nextInvNo())}" placeholder="e.g. INV-0358" autocomplete="off"></div>
@@ -1432,17 +1681,17 @@ async function driveUpload(blob,type,title,folderFn){
 let lastUpErr='';
 
 /* ---------- backup to Google Drive ---------- */
-const GD='Google Drive',BK_FOLDER='TimeRecorderClaude';let bkBusy=false;
+const GD='Google Drive',BK_FOLDER='TimeRecorderBot';let bkBusy=false;
 function renderBackup(){const out=$('#bk-out');if(!out)return;const info=state.meta.backup||{};const L=[];
   if(info.at)L.push(`<div class="ln">${esc('Last backup | '+longDay.format(info.at)+' '+tClock(info.at))}</div>`);else L.push('<div class="ln due">No backup made yet</div>');
   const days=info.at?Math.floor((Date.now()-info.at)/86400000):null;if(days!==null&&days>=30)L.push(`<div class="ln due">${esc('Last backup was '+days+' days ago')}</div>`);
   if(info.url)L.push(`<div class="ln"><a class="inv" href="${esc(info.url)}" target="_blank" rel="noopener">Open backup folder</a></div>`);
-  L.push('<div class="ln" style="color:var(--muted)">Saves all hours, materials, paid status and new receipt files to the "TimeRecorderClaude" folder in your Google Drive. Every address has its own folder in Clients/Jobs, with Invoices, Receipts and Floorplan & photos inside. All Xero packs are together in the Xero packs folder.</div>');
+  L.push('<div class="ln" style="color:var(--muted)">Saves all hours, materials, paid status and new receipt files to the "TimeRecorderBot" folder in your Google Drive. Every address has its own folder in Clients/Jobs, with Invoices, Receipts and Floorplan & photos inside. All Xero packs are together in the Xero packs folder.</div>');
   L.push('<div class="ln" style="color:var(--muted)">Each backup also saves a copy of the app itself (the .html file) next to your data.</div>');
   L.push('<div class="ln" style="color:var(--muted)">Backups older than a week are moved to the Google Drive bin automatically. The newest backup is always kept.</div>');
   L.push('<div class="ln" style="color:var(--muted)">Automatic backup is on. It runs about every 6 hours while the app is open, when something has changed.</div>');
   if(autoErr)L.push(`<div class="ln due">${esc('Automatic backup problem: '+autoErr)}</div>`);
-  if(!mcp)L.push('<div class="ln due">Backup works when the app is opened in Claude with Google Drive connected.</div>');
+  if(!mcp)L.push('<div class="ln due">Backup works when Google Drive is connected. Tap Connect Google Drive above.</div>');
   out.innerHTML=L.join('');const b=$('#bk-go');if(!bkBusy){b.disabled=!mcp;b.textContent='Backup to Google Drive';}const r=$('#rs-go');if(r&&!bkBusy)r.disabled=!mcp;const sd=$('#sd-go');if(sd&&!sortBusy)sd.disabled=!mcp;const ap=$('#ap-go');if(ap&&!appBusy)ap.disabled=!mcp;}
 function bkStamp(t){const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+'-'+pad(d.getMinutes());}
 function payloadOf(r){return r&&r.payload!==undefined?r.payload:r;}
@@ -1456,7 +1705,7 @@ async function gdFolder(title,parentId){
 async function pruneBackups(folderId,keepStamp){
   try{const cutoff=new Date(Date.now()-7*86400000).toISOString();const old=[];let tok=null,pages=0;
     do{const sr=payloadOf(await mcp.callTool(GD,'search_files',Object.assign({query:"parentId = '"+folderId+"' and title contains 'backup' and createdTime < '"+cutoff+"'",excludeContentSnippets:true,pageSize:50},tok?{pageToken:tok}:{}),{cache:false}));
-      ((sr&&sr.files)||[]).forEach(f=>{const t=(f&&f.title)||'';if(f&&f.id&&/^(Time Recorder|TimeRecorderClaude) backup \d{4}-\d\d-\d\d \d\d-\d\d\.(json|txt|html)$/.test(t)&&t.indexOf(keepStamp)<0&&old.indexOf(f.id)<0)old.push(f.id);});
+      ((sr&&sr.files)||[]).forEach(f=>{const t=(f&&f.title)||'';if(f&&f.id&&/^(Time Recorder|TimeRecorderClaude|TimeRecorderBot) backup \d{4}-\d\d-\d\d \d\d-\d\d\.(json|txt|html)$/.test(t)&&t.indexOf(keepStamp)<0&&old.indexOf(f.id)<0)old.push(f.id);});
       tok=(sr&&sr.nextPageToken)||null;pages++;}while(tok&&pages<10);
     let n=0;for(const id of old){try{await mcp.callTool(GD,'trash_file',{fileId:id});n++;}catch(e){}}
     return n;}catch(e){return 0;}}
@@ -1482,11 +1731,11 @@ async function runBackup(auto){
     const folder=await backupsFolder();const stamp=bkStamp(Date.now());
     step('Saving hours and materials…');
     const data={app:'TimeRecorderClaude',version:1,exportedAt:new Date().toISOString(),clients:state.clients,entries:state.entries,materials:state.materials,invoiceFiles:state.invfiles,estimates:state.estimates};
-    await mcp.callTool(GD,'create_file',{title:'TimeRecorderClaude backup '+stamp+'.json',parentId:folder.id,textContent:JSON.stringify(data,null,1),contentMimeType:'application/json',disableConversionToGoogleType:true});
-    await mcp.callTool(GD,'create_file',{title:'TimeRecorderClaude backup '+stamp+'.txt',parentId:folder.id,textContent:allWeeksText(),contentMimeType:'text/plain',disableConversionToGoogleType:true});
+    await mcp.callTool(GD,'create_file',{title:'TimeRecorderBot backup '+stamp+'.json',parentId:folder.id,textContent:JSON.stringify(data,null,1),contentMimeType:'application/json',disableConversionToGoogleType:true});
+    await mcp.callTool(GD,'create_file',{title:'TimeRecorderBot backup '+stamp+'.txt',parentId:folder.id,textContent:allWeeksText(),contentMimeType:'text/plain',disableConversionToGoogleType:true});
     step('Saving the app itself…');
     try{const r=await fetch('app-copy.html',{cache:'no-store'});const html=r.ok?await r.text():'';
-      if(html.length>1000)await driveUpload(new Blob([html],{type:'text/html'}),'text/html','TimeRecorderClaude backup '+stamp+'.html',()=>Promise.resolve(folder.id));}
+      if(html.length>1000)await driveUpload(new Blob([html],{type:'text/html'}),'text/html','TimeRecorderBot backup '+stamp+'.html',()=>Promise.resolve(folder.id));}
     catch(e){if(e&&['needs_reauth','server_not_connected','not_in_manifest','approval_required','blocked_by_policy','selection_required'].includes(e.code))throw e;}
     put('meta','backup',{at:Date.now(),url:folder.viewUrl||'',folderId:folder.id,hash:dataHash()});
     step('Tidying old backups…');await pruneBackups(folder.id,stamp);
@@ -1516,8 +1765,8 @@ async function runBackup(auto){
     if(state.meta.drivesort)sortDrive(true).catch(()=>{});
     saveAppCopy(true).catch(()=>{});
   }catch(e){const c=e&&e.code;
-    const msg=c==='needs_reauth'?'Google Drive needs reconnecting. Reconnect it in claude.ai Settings → Connectors.'
-      :c==='server_not_connected'?'Google Drive isn\'t connected. Add it in claude.ai Settings → Connectors.'
+    const msg=c==='needs_reauth'?'Google Drive needs reconnecting. Tap Reconnect Google Drive in Manage jobs.'
+      :c==='server_not_connected'?'Google Drive isn\'t connected. Tap Connect Google Drive in Manage jobs.'
       :c==='selection_required'?'Choose which Google Drive account to use when Claude asks, then try again.'
       :c==='not_in_manifest'||c==='approval_required'?'The app needs your OK to use Google Drive. Tap Backup again and choose Allow.'
       :c==='blocked_by_policy'?'Google Drive is blocked for this account.'
@@ -1595,7 +1844,7 @@ async function sortDrive(quiet){if(sortBusy||!mcp)return;sortBusy=true;const b=$
     if(Object.keys(done).length)put('meta','drivesort',{at:(state.meta.drivesort||{}).at||0,map:done});}
   finally{sortBusy=false;if(b){b.disabled=!mcp;b.textContent='Sort files into address folders';}}}
 $('#sd-go').addEventListener('click',()=>sortDrive(false));
-/* ---------- copy of the app itself in Google Drive (TimeRecorderClaude → App) ---------- */
+/* ---------- copy of the app itself in Google Drive (TimeRecorderBot → App) ---------- */
 /* app-copy.html is published next to this page (an exact copy of it); republish it with every new version of the app */
 var appBusy=false;
 async function saveAppCopy(quiet){if(appBusy||!mcp)return;appBusy=true;const b=$('#ap-go');if(b){b.disabled=true;b.textContent='Saving the app to Google Drive…';}
@@ -1604,18 +1853,18 @@ async function saveAppCopy(quiet){if(appBusy||!mcp)return;appBusy=true;const b=$
     const info=state.meta.appcopy||{};if(info.hash===h&&info.fileId&&quiet)return;
     const root=await cachedFolder(BK_FOLDER),dir=await cachedFolder('App',root.id);
     const d=new Date(),stamp=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
-    const id=await driveUpload(new Blob([html],{type:'text/html'}),'text/html','TimeRecorderClaude app '+stamp+'.html',()=>Promise.resolve(dir.id));
+    const id=await driveUpload(new Blob([html],{type:'text/html'}),'text/html','TimeRecorderBot app '+stamp+'.html',()=>Promise.resolve(dir.id));
     /* keep only the newest copy; older copies go to the Drive bin */
-    for(const f of await gdList(dir.id)){if(f.id!==id&&/^(Time Recorder|TimeRecorderClaude) app .*\.html$/.test(f.title||'')){try{await mcp.callTool(GD,'trash_file',{fileId:f.id});}catch(e){}}}
-    put('meta','appcopy',{at:Date.now(),hash:h,fileId:id});if(!quiet)toast('The app is saved in Google Drive (TimeRecorderClaude → App)');}
+    for(const f of await gdList(dir.id)){if(f.id!==id&&/^(Time Recorder|TimeRecorderClaude|TimeRecorderBot) app .*\.html$/.test(f.title||'')){try{await mcp.callTool(GD,'trash_file',{fileId:f.id});}catch(e){}}}
+    put('meta','appcopy',{at:Date.now(),hash:h,fileId:id});if(!quiet)toast('The app is saved in Google Drive (TimeRecorderBot → App)');}
   catch(e){if(!quiet)toast(e&&e.code==='no_copy'?'Couldn\'t find the app copy. Ask Claude to republish the app.':mcpMsg(e,'Couldn\'t save the app to Google Drive. Try again.'));}
   finally{appBusy=false;if(b){b.disabled=!mcp;b.textContent='Save the app itself to Google Drive';}}}
 $('#ap-go').addEventListener('click',()=>saveAppCopy(false));
 /* ---------- restore ---------- */
 function b64ToText(b64){const bin=atob(b64);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new TextDecoder('utf-8').decode(u);}
 function mcpMsg(e,what){const c=e&&e.code;
-  return c==='needs_reauth'?'Google Drive needs reconnecting. Reconnect it in claude.ai Settings → Connectors.'
-    :c==='server_not_connected'?'Google Drive isn\'t connected. Add it in claude.ai Settings → Connectors.'
+  return c==='needs_reauth'?'Google Drive needs reconnecting. Tap Reconnect Google Drive in Manage jobs.'
+    :c==='server_not_connected'?'Google Drive isn\'t connected. Tap Connect Google Drive in Manage jobs.'
     :c==='selection_required'?'Choose which Google Drive account to use when Claude asks, then try again.'
     :c==='not_in_manifest'||c==='approval_required'?'The app needs your OK to use Google Drive. Try again and choose Allow.'
     :c==='blocked_by_policy'?'Google Drive is blocked for this account.'
@@ -1632,12 +1881,12 @@ async function openRestore(){
   openSheet(`<h3>Restore</h3><p class="hint">Looking for backups in your Google Drive…</p>`);
   try{
     const folder=await findBackupFolder();
-    if(!folder){msgSheet('Restore','No "TimeRecorderClaude" folder found in your Google Drive yet. Make a backup first.');return;}
+    if(!folder){msgSheet('Restore','No "TimeRecorderBot" folder found in your Google Drive yet. Make a backup first.');return;}
     const sr=payloadOf(await mcp.callTool(GD,'search_files',{query:"parentId = '"+folder.id+"' and mimeType = 'application/json'",excludeContentSnippets:true,pageSize:50},{cache:false}));
     const files=(sr&&sr.files||[]).filter(f=>/backup/i.test(f.title||'')).sort((x,y)=>String(y.createdTime||'').localeCompare(String(x.createdTime||'')));
     if(!files.length){msgSheet('Restore','No backups found in your Google Drive yet. Make a backup first.');return;}
     openSheet(`<h3>Restore</h3><p class="hint">Choose the backup to go back to. Newest first.</p>
-      <div class="plist">${files.map(f=>`<button type="button" data-fid="${esc(f.id)}">${esc((f.title||'Backup').replace(/^(Time Recorder|TimeRecorderClaude) backup /,'').replace(/\.json$/,''))}${/before restore/i.test(f.title||'')?'':''}</button>`).join('')}</div>
+      <div class="plist">${files.map(f=>`<button type="button" data-fid="${esc(f.id)}">${esc((f.title||'Backup').replace(/^(Time Recorder|TimeRecorderClaude|TimeRecorderBot) backup /,'').replace(/\.json$/,''))}${/before restore/i.test(f.title||'')?'':''}</button>`).join('')}</div>
       <button class="btn" id="rs-cancel">Cancel</button>`);
     $('#rs-cancel').addEventListener('click',closeSheet);
     document.querySelectorAll('[data-fid]').forEach(b=>b.addEventListener('click',()=>previewRestore(b.dataset.fid,b.textContent)));
@@ -1672,7 +1921,7 @@ async function previewRestore(fid,label){
       btn.textContent='Saving current data first…';
       const folder=await backupsFolder();
       const cur={app:'TimeRecorderClaude',version:1,exportedAt:new Date().toISOString(),clients:state.clients,entries:state.entries,materials:state.materials,estimates:state.estimates};
-      await mcp.callTool(GD,'create_file',{title:'TimeRecorderClaude backup '+bkStamp(Date.now())+' (before restore).json',parentId:folder.id,textContent:JSON.stringify(cur),contentMimeType:'application/json',disableConversionToGoogleType:true});
+      await mcp.callTool(GD,'create_file',{title:'TimeRecorderBot backup '+bkStamp(Date.now())+' (before restore).json',parentId:folder.id,textContent:JSON.stringify(cur),contentMimeType:'application/json',disableConversionToGoogleType:true});
     }catch(e){bkBusy=false;msgSheet('Restore',mcpMsg(e,'Couldn\'t save a safety backup first, so nothing was changed. Try again.'));return;}
     btn.textContent='Restoring…';
     try{
@@ -1949,7 +2198,7 @@ function planCard(cid){const c=state.clients[cid];if(!c)return '';const m=measOf
   const ph=photos.map(([id],i)=>`<button type="button" class="inv" data-view="${esc(id)}">${esc('Photo '+(i+1))}</button>`);
   L.push('<div class="jt">Photos</div><div class="jfiles">'+(ph.length>12?ph.slice(0,12).join('')+`<details class="more rest"><summary>Show ${ph.length-12} more</summary><div class="jfiles">${ph.slice(12).join('')}</div></details>`:ph.join(''))
     +(can?`<label class="inv jadd">+ Add photos<input type="file" accept="image/*" multiple data-jphoto="1" hidden></label>`:'')+'</div>');
-  if(!can)L.push('<div class="hint">Adding files works when the app is opened in Claude with Google Drive connected.</div>');
+  if(!can)L.push('<div class="hint">Adding files works when Google Drive is connected (Manage jobs → Connect Google Drive).</div>');
   L.push(`<button type="button" class="btn${c.finished?'':' primary'}" data-jfin="${c.finished?'done':'open'}">${c.finished?'Finished ✓ (tap to reopen)':'Mark job finished'}</button><div class="hint">${c.finished?'This job counts towards your average speed.':'When all work is done, mark it finished so the app can learn from your hours.'}</div>`);
   L.push('</div></details></div>');return L.join('');}
 let jpOpen=null;
@@ -2241,6 +2490,11 @@ $('#lf-file').addEventListener('change',async ev=>{const f=ev.target.files&&ev.t
     }catch(e){msgSheet('Restore','Restore stopped partway. Try again.');}
   });
 });
+/* ---------- hooks for Google Drive storage (drive.js) ---------- */
+window.__trMsg=(t,m)=>msgSheet(t,m);
+window.__trApp={hasLocalFiles:()=>Object.values(state.materials).some(m=>m&&m.fileId)||Object.values(state.invfiles).some(f=>f&&f.fileId),
+  moveLocalFiles:()=>{if(mcp&&!bkBusy)return runBackup(true);}};
+if(window.__trDriveUi)window.__trDriveUi();
 /* ---------- account sync ---------- */
 let syncState='init',pendT=null;
 function showSync(t){const el=$('#sync');el.textContent=t||'';el.hidden=!t;}
