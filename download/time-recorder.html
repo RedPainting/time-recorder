@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <script>/* Google Drive: paste your Google OAuth client ID between the quotes (Google Cloud → APIs & Services → Credentials). Until then the app only saves on this phone. */window.GOOGLE_CLIENT_ID='159776016636-plusfpg3g2fmhcm4rkrr5bt5ie82knre.apps.googleusercontent.com';</script>
-<script>/* one-tap import of the old receipts: Google's file chooser (Picker) for the import file. GOOGLE_PICKER_KEY stays empty unless Google asks for a browser API key. */window.GOOGLE_PROJECT_NUMBER='159776016636';window.GOOGLE_PICKER_KEY='';window.TR_IMPORT_FILE_ID='1Em_GkRYCmtvdS7apBTyNVI2KUwOyYvTd';window.TR_IMPORT_FOLDER_ID='1ak0htENeqhuHQ94ZUsI7UD1ixyCGw-JZ';</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Time Recorder</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -582,41 +581,6 @@ button.job-c{align-self:flex-start;padding:2px 0;min-height:0}
 .pastebox{min-height:160px;white-space:pre-wrap;overflow:auto;max-height:40vh;-webkit-user-select:text;user-select:text}
 .pastebox:empty::before{content:attr(data-ph);color:var(--muted)}
 .pastebox img{max-width:100%}
-
-/* old receipts import card */
-.owed.io-card{margin-bottom:12px;display:flex;flex-direction:column;gap:6px}
-.owed.io-card[hidden]{display:none}
-.owed.io-card .io-t{font-weight:700;color:var(--warn,var(--accent))}
-.owed.io-card .io-s{font-size:13px;color:var(--muted)}
-.owed.io-card .io-go{align-self:flex-start;min-height:38px;padding:6px 16px;margin-top:2px}
-.viewer .msg .btn{margin-top:4px}
-/* Google file chooser: fit the phone screen */
-@media (max-width:640px){.picker-dialog{left:0!important;top:0!important;width:100vw!important;max-width:100vw!important;height:100%!important}.picker-dialog-content,.picker-dialog-content iframe,.picker.picker-dialog-frame{width:100vw!important;height:100%!important}}
-/* in-app file viewer */
-html.tv-open,html.tv-open body{overflow:hidden}
-.viewer.tv{background:#000;touch-action:none;will-change:transform}
-.viewer.tv .vh{gap:8px}
-.viewer.tv .vh .btn{min-height:36px;padding:6px 12px}
-.viewer.tv .vx{flex:none;width:38px;height:38px;border-radius:19px;border:1px solid var(--line);background:transparent;color:var(--text,#fff);font-size:18px;line-height:1;cursor:pointer}
-.viewer.tv .vb{display:block;position:relative;overflow:auto;padding:0;touch-action:pan-x pan-y;overscroll-behavior:contain}
-.viewer.tv .vz{width:100%;margin:0 auto;padding:10px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px}
-.viewer.tv .vz img,.viewer.tv .vz canvas{display:block;width:100%!important;max-width:none;height:auto;background:#fff;border-radius:4px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.viewer.tv .vspin{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
-.viewer.tv .vspin[hidden]{display:none}
-.viewer.tv .vspin span{width:30px;height:30px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:var(--accent,#fff);animation:tvspin .8s linear infinite}
-@keyframes tvspin{to{transform:rotate(360deg)}}
-/* To invoice card + Jobs tab badge */
-#ti-card{margin-bottom:12px}
-.owed.ti .ti-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-.owed.ti .ti-t{color:var(--warn,var(--accent));letter-spacing:0;font-variant-numeric:tabular-nums}
-.owed.ti .ti-r{background:none;border:0;padding:5px 0;margin:0;color:inherit;font:inherit;text-align:left;width:100%;align-items:center;cursor:pointer}
-.owed.ti .ti-r+.ti-r,.owed.ti .rest-in .ti-r{border-top:1px solid var(--line)}
-.owed.ti .ti-n{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.owed.ti .ti-s{display:block;font-size:13px;color:var(--muted)}
-.owed.ti .ti-s.old{color:var(--warn,var(--accent))}
-.owed.ti .ow-n{min-width:0}
-.owed.none.ti{padding:8px 12px;font-size:14px}
-nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-index:2;min-width:17px;height:17px;padding:0 5px;border-radius:9px;background:var(--warn,var(--accent));color:#1a1204;font-size:11px;font-weight:700;line-height:17px;text-align:center;font-variant-numeric:tabular-nums;box-sizing:border-box}
 </style>
 
 <main>
@@ -626,7 +590,6 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
 
   <!-- CLOCK -->
   <section class="view" id="v-clock">
-    <div class="owed ti" id="ti-card" hidden></div>
     <div class="clock" id="clock">
       <div class="status"><span class="dot"></span><span id="status-txt">Checked out</span></div>
       <div id="elapsed">0:00:00</div>
@@ -673,7 +636,6 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
 
   <!-- JOBS -->
   <section class="view" id="v-jobs" hidden>
-    <div class="owed io-card" hidden></div>
     <div class="field"><label for="j-client">Job</label><div class="jpick"><select id="j-client" class="input"></select><button type="button" class="btn" id="j-manage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Manage</button></div></div>
     <div id="j-out" class="section"></div>
   </section>
@@ -686,7 +648,6 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   <!-- CLIENTS -->
   <section class="view" id="v-clients" hidden>
     <div class="mg-top"><button type="button" class="btn" id="mg-back">‹ Client/Jobs</button><h3 class="mg-t">Manage jobs</h3></div>
-    <div class="owed io-card" hidden></div>
     <div class="section">
       <h2>Add job</h2>
       <form id="add-client" class="grid3">
@@ -824,12 +785,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
 
   /* ---------- sign-in (Google Identity Services token client) ---------- */
   var tok=lsJ('token'),need=false,gisP=null,client=null,waiters=[],asking=false;
-  /* Google gives the app a 1-hour key (access token). Google's sign-in library can only fetch a new one from a tap
-     (it opens a small Google window that closes by itself), so: a key that is gone or has under 10 minutes left is
-     renewed on the next tap anywhere in the app. Until then everything is kept on this phone and Drive work waits. */
-  var EARLY=10*60000,waitTap=false,tapFails=0;
   function tokenOk(){return !!(tok&&tok.t&&tok.exp-60000>Date.now());}
-  function tokenFresh(){return !!(tok&&tok.t&&tok.exp-EARLY>Date.now());}
   function connected(){return READY&&lsGet('on')==='1';}
   function gisReady(){return !!(window.google&&google.accounts&&google.accounts.oauth2);}
   function loadGis(){if(gisP)return gisP;gisP=new Promise(function(res,rej){if(gisReady())return res();
@@ -839,40 +795,24 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   function flush(e){asking=false;var w=waiters;waiters=[];w.forEach(function(f){f(e);});}
   function onTok(r){
     if(r&&r.access_token&&(!google.accounts.oauth2.hasGrantedAllScopes||google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE))){
-      tok={t:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000};lsSet('token',JSON.stringify(tok));need=false;waitTap=false;tapFails=0;flush(null);}
+      tok={t:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000};lsSet('token',JSON.stringify(tok));need=false;flush(null);}
     else flush(err(r&&r.error==='access_denied'?'declined':'needs_reauth',r&&(r.error_description||r.error)));}
   function getClient(){if(!client)client=google.accounts.oauth2.initTokenClient({client_id:CID,scope:SCOPE,include_granted_scopes:false,
-    callback:onTok,error_callback:function(e){var t=(e&&e.type)||'popup';flush(err(t==='popup_failed_to_open'?'popup_blocked':'needs_reauth',t));}});return client;}
-  /* must run straight from a tap so the Google window may open; prompt '' = no questions after the first OK; login_hint = the account used before */
+    callback:onTok,error_callback:function(e){flush(err('needs_reauth',(e&&e.type)||'popup'));}});return client;}
+  /* call straight from a tap so the Google window is allowed to open; prompt '' = no questions after the first OK */
   function requestToken(first){return new Promise(function(res,rej){
     if(!READY)return rej(err('not_set_up'));
     if(!gisReady()){loadGis().then(function(){requestToken(first).then(res,rej);},rej);return;}
-    var done=false,to=setTimeout(function(){if(done)return;done=true;var i=waiters.indexOf(cb);if(i>=0)waiters.splice(i,1);if(!waiters.length)asking=false;rej(err('needs_reauth','timeout'));},first?300000:120000);
+    var done=false,to=setTimeout(function(){if(done)return;done=true;var i=waiters.indexOf(cb);if(i>=0)waiters.splice(i,1);if(!waiters.length)asking=false;rej(err('needs_reauth','timeout'));},first?300000:15000);
     function cb(e){if(done)return;done=true;clearTimeout(to);e?rej(e):res(tok.t);}
     waiters.push(cb);if(asking&&!first)return;asking=true;
-    var o={prompt:first?'consent':''},em=lsGet('email');if(em&&!first)o.login_hint=em;
-    try{getClient().requestAccessToken(o);}catch(e){flush(err('needs_reauth',String(e&&e.message||e)));}});}
-  /* Drive work that starts while a new key is being fetched waits for it */
-  function waitForToken(){return new Promise(function(res,rej){var to=setTimeout(function(){var i=waiters.indexOf(cb);if(i>=0)waiters.splice(i,1);rej(err('needs_reauth','timeout'));},130000);
-    function cb(e){clearTimeout(to);e?rej(e):res(tok.t);}waiters.push(cb);});}
+    try{getClient().requestAccessToken({prompt:first?'consent':''});}catch(e){flush(err('needs_reauth',String(e&&e.message||e)));}});}
+  var silentTried=0;
   function getToken(){if(tokenOk())return Promise.resolve(tok.t);
     if(!connected())return Promise.reject(err('server_not_connected'));
-    if(asking)return waitForToken();
-    /* no tap to open the Google window with: wait quietly for the next tap */
-    if(!waitTap){waitTap=true;ui();}
-    return Promise.reject(err('needs_reauth','waiting for a tap'));}
+    if(Date.now()-silentTried<5*60000&&!asking){setNeed(true);return Promise.reject(err('needs_reauth'));}
+    silentTried=Date.now();return requestToken(false).catch(function(e){setNeed(true);throw e&&e.code?e:err('needs_reauth');});}
   function setNeed(v){if(need!==v){need=v;ui();}}
-  function afterToken(){need=false;waitTap=false;tapFails=0;ui();sync();
-    if(!lsGet('email'))api('GET','https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)').then(J).then(function(a){var m=a&&a.user&&a.user.emailAddress;if(m){lsSet('email',m);ui();}}).catch(function(){});}
-  /* the tap itself: renew the key quietly; only if Google really needs you (window closed, declined, blocked twice) show Reconnect */
-  function tapRefresh(){requestToken(false).then(afterToken,function(e){var c=e&&e.code;
-      if(c==='popup_blocked'&&++tapFails<2){waitTap=true;ui();return;}
-      waitTap=false;setNeed(true);});}
-  function skipTap(t){if(!t||!t.closest)return true;
-    if(t.closest('input,select,textarea,option,label,#lf-rs,#gd-connect,[contenteditable]'))return true;
-    if(t.closest('[data-notap]')&&!t.closest('[data-tap]'))return true; /* e.g. Share in the file viewer: the share sheet needs the tap for itself */
-    var a=t.closest('a[href]');if(a&&(a.target==='_blank'||/^https?:/i.test(a.getAttribute('href')||'')))return true;
-    return false;}
 
   /* ---------- Drive REST v3 ---------- */
   function api(method,url,body,headers,again){
@@ -881,7 +821,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
       return fetch(url,{method:method,headers:Object.assign({Authorization:'Bearer '+t},headers||{}),body:body}).catch(function(e){throw err('server_unavailable',String(e&&e.message||e));})
       .then(function(r){
         if(r.ok)return r;
-        if(r.status===401){tok=null;lsSet('token',null);if(!again){return getToken().then(function(){return api(method,url,body,headers,true);});}setNeed(true);throw err('needs_reauth');}
+        if(r.status===401){tok=null;lsSet('token',null);if(!again){silentTried=0;return getToken().then(function(){return api(method,url,body,headers,true);});}setNeed(true);throw err('needs_reauth');}
         return r.text().catch(function(){return '';}).then(function(tx){
           if(r.status===403&&/insufficient|scope|authError/i.test(tx)){setNeed(true);throw err('needs_reauth',tx.slice(0,200));}
           if(r.status===404)throw err('not_found','Drive file not found');
@@ -1032,56 +972,38 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   window.__trDrive={mcp:mcp,ready:READY,
     db:{collection:function(){coll=collection;return coll;}},
     user:{id:function(){return onP.then(function(){return 'drive';});}},
-    whenConnected:onP,
-    /* a receipt/invoice/photo the app made, as a file: from this phone if it was opened or saved before, otherwise from Drive (then kept on the phone) */
-    fileBlob:function(id){var fromCache=files?files.get('drive:'+id).catch(function(){return null;}):Promise.resolve(null);
-      return fromCache.then(function(hit){if(hit)return hit;
-        if(!connected())throw err('server_not_connected');if(navigator.onLine===false)throw err('offline');
-        return check(id).then(function(f){return api('GET',API+'/'+encodeURIComponent(id)+'?alt=media').then(function(r){return r.blob();}).then(function(b){
-          var t=f.mimeType||b.type;if(b.type!==t)b=new Blob([b],{type:t});if(files&&cacheable(t))files.put('drive:'+id,b).catch(function(){});return b;});});});},
-    /* ids of every Drive file this app can open (anything else a cost points at is still in the old Claude folder) */
-    appFileIds:function(){var ids=[];function page(t){return list('trashed = false and '+MINE,1000,t).then(function(r){r.files.forEach(function(f){ids.push(f.id);mine[f.id]=f;});return r.nextPageToken?page(r.nextPageToken):ids;});}
-      if(!connected())return Promise.reject(err('server_not_connected'));return page(null);},
-    /* read (never change) one file you picked for the app in Google's file chooser: the old-receipts import file */
-    readPicked:function(id){if(!connected())return Promise.reject(err('server_not_connected'));
-      return api('GET',API+'/'+encodeURIComponent(id)+'?alt=media&supportsAllDrives=false').then(function(r){return r.text();});},
-    token:function(){return getToken();},
-    isConnected:function(){return connected();},
-    cachedBlob:function(id){return files?files.get('drive:'+id).catch(function(){return null;}):Promise.resolve(null);}};
+    whenConnected:onP};
   function connect(){
     if(!READY){window.__trMsg&&window.__trMsg('Google Drive','Google Drive isn\'t set up in this copy of the app yet. It needs a Google client ID first (see GOOGLE_CLIENT_ID at the top of index.html).');return;}
     var first=lsGet('on')!=='1';
     setBusy(true);
-    requestToken(first).then(function(){lsSet('on','1');need=false;waitTap=false;tapFails=0;return ensureFolders();})
-      .then(function(){setBusy(false);goLive();afterToken();})
+    requestToken(first).then(function(){lsSet('on','1');need=false;silentTried=0;return ensureFolders();})
+      .then(function(){setBusy(false);goLive();ui();sync();})
       .catch(function(e){setBusy(false);ui();var c=e&&e.code;
         if(c!=='declined'&&window.__trMsg)window.__trMsg('Google Drive',c==='server_unavailable'?'Google didn\'t answer. Check your connection and try again.':'Couldn\'t connect to Google Drive. Tap Connect Google Drive to try again.');});}
   var busy=false;function setBusy(v){busy=v;ui();}
   function ago(t){var d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
   function ui(){var b=document.getElementById('gd-connect'),n=document.getElementById('gd-note');if(!b||!n)return;
-    var on=connected(),ok=on&&tokenOk()&&!need,soft=on&&!ok&&!need;
-    b.hidden=ok||soft;b.disabled=busy;b.textContent=busy?'Connecting to Google Drive…':on?'Reconnect Google Drive':'Connect Google Drive';
-    n.classList.toggle('gd-soft',!!soft);var em=lsGet('email');
+    var on=connected(),ok=on&&tokenOk()&&!need;
+    b.hidden=ok;b.disabled=busy;b.textContent=busy?'Connecting to Google Drive…':on?'Reconnect Google Drive':'Connect Google Drive';
     n.textContent=!READY?'Google Drive isn\'t set up yet in this copy of the app (no Google client ID), so everything is only saved on this phone.'
       :!on?'Connect Google Drive to keep everything in a TimeRecorderBot folder in your Google Drive. The app can only see the files it makes itself.'
-      :soft?'Google Drive reconnects by itself on your next tap. Changes are safe on this phone meanwhile.'
-      :!ok?'Google Drive wants a quick OK. Tap Reconnect Google Drive once — your changes are safe on this phone.'
-      :'Google Drive connected'+(em?' ('+em+')':'')+' · everything is saved in the TimeRecorderBot folder.'+(navigator.onLine===false?' Offline now, changes go to Drive when you\'re back online.':lastErr&&lastErr!=='needs_reauth'?' Last sync didn\'t finish, it tries again by itself.':lastOk?' Last synced '+ago(lastOk)+'.':'');}
+      :!ok?'Google Drive needs reconnecting. Your changes are safe on this phone and go to Drive after you tap Reconnect Google Drive.'
+      :'Google Drive connected · everything is saved in the TimeRecorderBot folder.'+(navigator.onLine===false?' Offline now, changes go to Drive when you\'re back online.':lastErr&&lastErr!=='needs_reauth'?' Last sync didn\'t finish, it tries again by itself.':lastOk?' Last synced '+ago(lastOk)+'.':'');}
   window.__trDriveUi=ui;
   document.addEventListener('click',function(e){var t=e.target&&e.target.closest&&e.target.closest('#gd-connect');if(t){e.preventDefault();connect();return;}
-    /* any tap renews a key that is gone or nearly gone (the tap still does what it normally does) */
-    if(connected()&&!need&&!asking&&!tokenFresh()&&gisReady()&&navigator.onLine!==false&&!skipTap(e.target))tapRefresh();},true);
+    /* token runs out after an hour: a tap on a Drive button (or the sync note) gets a fresh one with no questions */
+    if(connected()&&!tokenOk()&&!asking&&e.target.closest&&e.target.closest('#bk-go,#rs-go,#sd-go,#ap-go,#sync,[data-jpack],#pk-go')){silentTried=Date.now();requestToken(false).then(function(){need=false;ui();sync();},function(){setNeed(true);});}},true);
   window.addEventListener('online',function(){ui();schedule(1000);});
   window.addEventListener('offline',ui);
-  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){if(connected()&&!tokenOk()&&!need&&!waitTap)waitTap=true;ui();schedule(1500);}});
-  setInterval(function(){if(connected()&&!tokenOk()&&!need&&!waitTap){waitTap=true;ui();}},60000);
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){ui();schedule(1500);}});
   setInterval(function(){if(document.visibilityState!=='hidden')sync();},120000);
   window.addEventListener('pagehide',function(){if(dirty())sync();});
   document.addEventListener('DOMContentLoaded',ui);
   if(READY){loadGis().catch(function(){});
     if(connected()){goLive();
-      /* reopening the app with an old key: nothing to tap yet, so just wait quietly for the first tap */
-      if(!tokenOk())waitTap=true;}}
+      /* reopening the app: try to get a new token quietly (works when the browser allows it, otherwise one tap on Reconnect) */
+      if(!tokenOk())loadGis().then(function(){silentTried=Date.now();return requestToken(false);}).then(function(){need=false;ui();sync();},function(){setNeed(true);});}}
 })();
 </script>
 <script>
@@ -1339,103 +1261,51 @@ function matBlock(s){return s.mats.length?['Materials',...s.mats,'Total material
 let mAnchor=Date.now();
 function matsIn(a,b,cid){return Object.entries(state.materials).filter(([,m])=>m.date>=a&&m.date<b&&(cid===undefined||(m.clientId||'')===cid)).sort((x,y)=>x[1].date-y[1].date||(x[1].created||0)-(y[1].created||0));}
 function matLine(m){return tDate(m.date)+' | '+(m.supplier||'No supplier')+(m.description?' | '+m.description:'')+' | '+money.format(+m.amount||0)+' incl GST';}
-function invLink(m,id){return ((m.fileId||m.driveId)?` <button type="button" class="inv" data-view="${esc(id)}">${m.fileType==='application/pdf'?'PDF':'Photo'}</button>`:'')+((m.notedId||m.notedFileId)?` <button type="button" class="inv" data-view-noted="${esc(id)}">Noted</button>`:'');}
-/* ---------- in-app viewer for receipts, invoices, floorplans and photos: the file opens here, never in Google Drive ---------- */
+function invLink(m,id){return ((m.fileId||m.driveId)?` <button type="button" class="inv" data-view="${esc(id)}">${m.fileType==='application/pdf'?'PDF':'Photo'}</button>`:'')+(m.notedId?` <button type="button" class="inv" data-view-noted="${esc(id)}">Noted</button>`:'');}
 let pdfLib=null;
-function loadPdfJs(){if(pdfLib)return pdfLib;
-  const load=(src,worker)=>new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=src;
-    sc.onload=()=>{try{const o=window.pdfjsLib.GlobalWorkerOptions;o.workerSrc=worker;
-      /* one worker kept for the whole session, so later PDFs open without fetching it again (offline too) */
-      if(new URL(worker).origin===location.origin){try{o.workerPort=new Worker(worker);}catch(e){}}
-      res(window.pdfjsLib);}catch(e){rej(e);}};
-    sc.onerror=()=>{sc.remove();rej(new Error('load'));};document.head.appendChild(sc);});
-  const CDN='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
-  /* pdf.js ships with the app (vendor/), so PDFs open offline too; the CDN is only a fallback for the single-file copy */
-  const own=window.__TR_SINGLE_FILE||location.protocol==='file:'?Promise.reject(new Error('single')):load(new URL('vendor/pdf.min.js',document.baseURI).href,new URL('vendor/pdf.worker.min.js',document.baseURI).href);
-  pdfLib=own.catch(()=>load(CDN+'pdf.min.js',CDN+'pdf.worker.min.js')).catch(e=>{pdfLib=null;throw e;});return pdfLib;}
-let tvClose=null;
-window.addEventListener('popstate',()=>{if(tvClose)tvClose(true);});
+function loadPdfJs(){if(pdfLib)return pdfLib;pdfLib=new Promise((res,rej)=>{const sc=document.createElement('script');
+  sc.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  sc.onload=()=>{try{window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';res(window.pdfjsLib);}catch(e){rej(e);}};
+  sc.onerror=()=>{pdfLib=null;rej(new Error('load'));};document.head.appendChild(sc);});return pdfLib;}
 async function viewFile(id,noted){
-  const m0=state.materials[id]||state.invfiles[id];if(!m0)return;let m=m0;
-  if(noted){if(m0.notedFileId)m=Object.assign({},m0,{fileId:m0.notedFileId,driveId:null,fileType:'application/pdf'});
-    else if(m0.notedId)m=Object.assign({},m0,{driveId:m0.notedId,fileId:null,fileType:'application/pdf'});else return;}
-  if(!(m.fileId||m.driveId))return;
-  if(tvClose)tvClose(false);
-  const isInv=!!m.invoice,localId=m.fileId||null,dId=!localId&&m.driveId&&m.driveId!=='saved'?m.driveId:null;
-  const title=m.role?jfTitle(m0):isInv?m.invoice+' · '+(state.clients[m.clientId]?state.clients[m.clientId].name:''):(m.supplier||'Receipt')+' · '+tDate(m.date)+' · '+money.format(+m.amount||0);
-  const v=document.createElement('div');v.className='viewer tv';v.setAttribute('data-notap','');v.setAttribute('role','dialog');v.setAttribute('aria-label',title);
-  v.innerHTML=`<div class="vh"><div class="vt">${esc(title+(noted?' · noted':''))}</div><button class="btn" id="v-share" disabled>Share</button><button class="vx" id="v-close" aria-label="Close">✕</button></div>
-    <div class="vb" id="v-body"><div class="vz" id="v-z"></div><div class="vspin" id="v-spin"><span></span></div></div>`;
-  document.body.appendChild(v);document.documentElement.classList.add('tv-open');
-  const body=v.querySelector('#v-body'),z=v.querySelector('#v-z'),spin=v.querySelector('#v-spin'),sh=v.querySelector('#v-share');
-  let stop=false,blob=null,url=null;
-  try{history.pushState({trViewer:1},'');}catch(e){}
-  const close=fromPop=>{if(stop)return;stop=true;tvClose=null;v.remove();document.documentElement.classList.remove('tv-open');if(url)setTimeout(()=>URL.revokeObjectURL(url),1000);
-    if(!fromPop&&history.state&&history.state.trViewer){try{history.back();}catch(e){}}};
-  tvClose=close;
-  v.querySelector('#v-close').addEventListener('click',()=>close(false));
-  /* Share / Save: the phone's share sheet with the file itself (Save to Files, Mail, Messages…) */
-  sh.addEventListener('click',async()=>{if(!blob)return;
-    const type=blob.type||m.fileType||'application/octet-stream';
-    let name=(isInv||m.role)?invName(m0):rcptName(m0,extOf(type));if(noted)name=name.replace(/(\.[a-z]+)$/i,' (noted)$1');
-    try{const f=new File([blob],name,{type});
-      if(navigator.canShare&&navigator.share&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});return;}}
-    catch(e){if(e&&e.name==='AbortError')return;}
-    try{await window.__trDownloads.save({filename:name,data:blob});}catch(e){if(!(e&&e.code==='declined'))toast('Couldn\'t share the file');}});
-  /* swipe down (on the title bar, or at the top of the file) closes */
-  {let y0=null,x0=0,dy=0,armed=false;
-    v.addEventListener('touchstart',e=>{if(e.touches.length!==1||scale>1.01){y0=null;return;}const onHead=!!e.target.closest('.vh');
-      armed=onHead||body.scrollTop<=0;y0=armed?e.touches[0].clientY:null;x0=e.touches[0].clientX;dy=0;},{passive:true});
-    v.addEventListener('touchmove',e=>{if(y0==null||e.touches.length!==1)return;dy=e.touches[0].clientY-y0;
-      if(dy>0&&Math.abs(dy)>Math.abs(e.touches[0].clientX-x0)){if(e.cancelable)e.preventDefault();v.style.transform=`translateY(${dy}px)`;v.style.opacity=String(Math.max(.4,1-dy/600));}},{passive:false});
-    v.addEventListener('touchend',()=>{if(y0==null)return;y0=null;if(dy>110){close(false);return;}v.style.transition='transform .18s,opacity .18s';v.style.transform='';v.style.opacity='';setTimeout(()=>{v.style.transition='';},200);});}
-  /* pinch to zoom, double-tap to zoom in/out; drag to move around when zoomed */
-  let scale=1;
-  const setScale=(s,cx,cy)=>{s=Math.max(1,Math.min(5,s));const r=body.getBoundingClientRect(),mx=cx-r.left,my=cy-r.top,k=s/scale;
-    const px=body.scrollLeft+mx,py=body.scrollTop+my;scale=s;z.style.width=(s*100)+'%';body.classList.toggle('zoomed',s>1.01);
-    body.scrollLeft=px*k-mx;body.scrollTop=py*k-my;};
-  {let d0=0,s0=1,lastTap=0;const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
-    body.addEventListener('touchstart',e=>{if(e.touches.length===2){d0=dist(e.touches);s0=scale;}
-      else if(e.touches.length===1){const now=Date.now();if(now-lastTap<300&&z.firstChild){setScale(scale>1.01?1:2.5,e.touches[0].clientX,e.touches[0].clientY);lastTap=0;if(e.cancelable)e.preventDefault();}else lastTap=now;}},{passive:false});
-    body.addEventListener('touchmove',e=>{if(e.touches.length===2&&d0){if(e.cancelable)e.preventDefault();
-      setScale(s0*dist(e.touches)/d0,(e.touches[0].clientX+e.touches[1].clientX)/2,(e.touches[0].clientY+e.touches[1].clientY)/2);}},{passive:false});
-    body.addEventListener('touchend',e=>{if(e.touches.length<2)d0=0;});
-    ['gesturestart','gesturechange'].forEach(t=>v.addEventListener(t,e=>e.preventDefault()));
-    body.addEventListener('dblclick',e=>setScale(scale>1.01?1:2.5,e.clientX,e.clientY));}
-  const msg=(t,retry)=>{spin.hidden=true;z.innerHTML=`<div class="msg">${esc(t)}</div>`+(retry?'<div class="msg"><button class="btn primary" data-tap id="v-retry">Try again</button></div>':'');
-    if(retry)z.querySelector('#v-retry').addEventListener('click',()=>{spin.hidden=false;z.innerHTML='';show();});};
-  const fail=e=>{if(stop)return;const c=e&&e.code;console.warn('viewer',c||e);
-    if(c==='not_found'||c==='not_app_file'){const O=window.__trOld;
-      if(O&&dId&&O.isGone(dId)){msg('The file for this one wasn\'t in the old Claude folder any more, so there\'s nothing to show.');return;}
-      if(O&&dId)O.markOld(dId);
-      spin.hidden=true;z.innerHTML='<div class="msg">This receipt is still in the old Claude folder in Google Drive.</div><div class="msg"><button class="btn primary" data-import-old data-tap>Import now</button></div>';}
-    else if(c==='missing_local')msg('This file isn\'t on this phone any more.');
-    else if(c==='offline'||navigator.onLine===false)msg('This file isn\'t saved on this phone yet. It opens here once you\'re online, and after that it works offline too.',true);
-    else if(c==='needs_reauth'||c==='server_not_connected'||c==='declined')msg('Couldn\'t reach Google Drive just now. Tap Try again.',true);
-    else msg('Couldn\'t show this file here. Tap Try again.',true);};
-  const getBlob=async()=>{
-    if(localId){const b=await window.__trFiles.get(localId);if(b)return b;throw {code:'missing_local'};}
-    const D=window.__trDrive;if(!dId||!D||!D.fileBlob)throw {code:'server_not_connected'};return D.fileBlob(dId);};
-  async function show(){
-    try{const b=await getBlob();if(stop)return;
-      const type=(m.fileType&&m.fileType!=='application/octet-stream')?m.fileType:(b.type||'image/jpeg');
-      blob=b.type===type?b:new Blob([b],{type});sh.disabled=false;
-      if(type!=='application/pdf'){url=URL.createObjectURL(blob);const img=new Image();img.alt=title;img.draggable=false;
-        await new Promise((res,rej)=>{img.onload=res;img.onerror=()=>rej({code:'bad_image'});img.src=url;});if(stop)return;
-        spin.hidden=true;z.innerHTML='';z.appendChild(img);return;}
-      const lib=await loadPdfJs();const pdf=await lib.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise;if(stop)return;
-      z.innerHTML='';const w=Math.max(200,body.clientWidth-20),dpr=Math.min(window.devicePixelRatio||1,3);
-      for(let i=1;i<=pdf.numPages&&!stop;i++){const pg=await pdf.getPage(i);
-        // turn the page so its text reads the right way up (some supplier PDFs arrive sideways or upside down)
-        let rot=pg.rotate;try{const tc=await pg.getTextContent();const cnt={};
-          tc.items.forEach(it=>{const st=(it.str||'').trim();if(!st)return;const t=it.transform;const d=((Math.round(Math.atan2(t[1],t[0])*2/Math.PI)*90)%360+360)%360;cnt[d]=(cnt[d]||0)+st.length;});
-          const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];if(best)rot=+best[0];}catch(e){}
-        const vb=pg.getViewport({scale:1,rotation:rot});const px=Math.min(w*dpr*1.5,1800);
-        const vp=pg.getViewport({scale:px/vb.width,rotation:rot});const c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);c.setAttribute('aria-label','Page '+i+' of '+pdf.numPages);
-        z.appendChild(c);if(i===1)spin.hidden=true;await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;}
-      spin.hidden=true;
-    }catch(e){fail(e);}}
-  show();
+  let m=state.materials[id]||state.invfiles[id];if(noted&&m&&m.notedId)m=Object.assign({},m,{driveId:m.notedId,fileId:null,fileType:'application/pdf'});if(!m||!(m.fileId||m.driveId))return;const isInv=!!m.invoice;
+  const fromDrive=!m.fileId&&m.driveId&&m.driveId!=='saved',url=m.fileId?'/_blob/'+m.fileId:'',isPdf=m.fileType==='application/pdf';
+  const dUrl=fromDrive?'https://drive.google.com/file/d/'+encodeURIComponent(m.driveId)+'/view':'';
+  const v=document.createElement('div');v.className='viewer';
+  v.innerHTML=`<div class="vh"><div class="vt">${esc(m.role?jfTitle(m):isInv?m.invoice+' · '+(state.clients[m.clientId]?state.clients[m.clientId].name:''):(m.supplier||'Receipt')+' · '+tDate(m.date)+' · '+money.format(+m.amount||0))}</div>
+    ${downloads?'<button class="btn" id="v-save" style="min-height:36px;padding:6px 10px" disabled>Save</button>':''}<button class="btn" id="v-zoom" style="min-height:36px;padding:6px 10px">Zoom</button><button class="btn primary" id="v-close" style="min-height:36px;padding:6px 12px">Close</button></div>
+    <div class="vb" id="v-body"><div class="msg">Loading…</div></div>`;
+  document.body.appendChild(v);
+  const body=v.querySelector('#v-body');let stop=false;
+  v.querySelector('#v-close').addEventListener('click',()=>{stop=true;v.remove();});
+  v.querySelector('#v-zoom').addEventListener('click',e=>{const z=body.classList.toggle('zoom');e.target.textContent=z?'Fit':'Zoom';});
+  let gotBlob=null;const sv=v.querySelector('#v-save');
+  const ready=buf=>{gotBlob=new Blob([buf],{type:m.fileType||'application/octet-stream'});if(sv)sv.disabled=false;return buf;};
+  if(sv)sv.addEventListener('click',async()=>{if(!gotBlob)return;
+    try{await downloads.save({filename:(isInv||m.role)?invName(m):rcptName(m,extOf(m.fileType||'')),data:gotBlob});toast('Saved to your phone');}
+    catch(e){if(e&&e.code==='declined')return;toast('Couldn\'t save the file');}});
+  const fail=(e)=>{body.innerHTML=`<div class="msg">${esc(fromDrive&&e&&e.code?mcpMsg(e,'Couldn\'t load this receipt from Google Drive.'):'Couldn\'t show this file here.')}</div>`+(dUrl?`<div class="msg"><a class="inv" href="${dUrl}" target="_blank" rel="noopener">Open in Google Drive</a></div>`:'')+(isPdf&&url?`<iframe src="${url}" title="Receipt"></iframe>`:'');};
+  let getBuf;
+  if(fromDrive){if(!mcp){fail();return;}
+    getBuf=()=>mcp.callTool(GD,'download_file_content',{fileId:m.driveId},{cache:{staleTime:300000,gcTime:3600000}}).then(r=>{const p=payloadOf(r);if(!p||typeof p.content!=='string')throw {code:'tool_error'};
+      const bin=atob(p.content);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u.buffer;});}
+  else getBuf=()=>fetch(url).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer();});
+  const getBuf0=getBuf;getBuf=()=>getBuf0().then(ready);
+  if(!isPdf){try{const buf=await getBuf();if(stop)return;const src=URL.createObjectURL(new Blob([buf],{type:m.fileType||'image/jpeg'}));
+      const img=new Image();img.alt='Receipt photo';img.onload=()=>{body.innerHTML='';body.appendChild(img);};img.onerror=()=>fail();img.src=src;}catch(e){if(!stop)fail(e);}return;}
+  try{
+    const [lib,buf]=await Promise.all([loadPdfJs(),getBuf()]);
+    const pdf=await lib.getDocument({data:buf}).promise;if(stop)return;body.innerHTML='';
+    const w=Math.min(body.clientWidth-20,900),dpr=Math.min(window.devicePixelRatio||1,3);
+    for(let i=1;i<=pdf.numPages&&!stop;i++){const pg=await pdf.getPage(i);
+      // turn the page so its text reads the right way up (some supplier PDFs arrive sideways or upside down)
+      let rot=pg.rotate;try{const tc=await pg.getTextContent();const cnt={};
+        tc.items.forEach(it=>{const st=(it.str||'').trim();if(!st)return;const t=it.transform;const d=((Math.round(Math.atan2(t[1],t[0])*2/Math.PI)*90)%360+360)%360;cnt[d]=(cnt[d]||0)+st.length;});
+        const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];if(best)rot=+best[0];}catch(e){}
+      const vb=pg.getViewport({scale:1,rotation:rot});
+      const vp=pg.getViewport({scale:(w/vb.width)*dpr*1.5,rotation:rot});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;c.style.width=w+'px';
+      body.appendChild(c);await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;}
+  }catch(e){if(!stop)fail(e);}
 }
 document.addEventListener('click',ev=>{const n=ev.target.closest('[data-view-noted]');if(n){ev.preventDefault();ev.stopPropagation();viewFile(n.dataset.viewNoted,true);return;}
   const b=ev.target.closest('[data-view]');if(!b)return;ev.preventDefault();ev.stopPropagation();viewFile(b.dataset.view);},true);
@@ -1608,7 +1478,7 @@ function editMaterial(id,m){
     ${(mcp||assets)?`<input id="x-file" class="input" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,image/*"><p class="hint">Saved straight to your Google Drive (TimeRecorderBot → Receipts).</p>`:'<p class="hint">Attaching files works when the app is opened in Claude, signed in.</p>'}</div>
   ${id&&m.fileType==='application/pdf'&&(m.driveId||m.fileId)&&mcp?`<div class="field filebox" id="x-notebox"><label for="x-wrong">Job note on the invoice</label>
     <p class="hint">Saves a copy of this invoice with a yellow note showing the job above. The original stays as it is.</p>
-    ${(m.notedId||m.notedFileId)?`<div class="cur">Noted copy saved <button type="button" class="inv" data-view-noted="${esc(id)}">View</button></div>`:''}
+    ${m.notedId?`<div class="cur">Noted copy saved <button type="button" class="inv" data-view-noted="${esc(id)}">View</button></div>`:''}
     <input id="x-wrong" class="input" placeholder="What the order no. says now, e.g. STOCK (optional)" autocomplete="off">
     <button type="button" class="btn" id="x-note">${m.notedId?'Make a new noted copy':'Add job note to invoice'}</button></div>`:''}
   <p class="err" id="x-err" hidden></p>
@@ -2175,14 +2045,11 @@ function areaParts(e){const h=dur(e)/3600000,task=(e.task||'').trim(),note=(e.no
 function spanTxt(a,b,yr){const x=new Date(a),y=new Date(b);
   const s=x.getMonth()===y.getMonth()&&x.getFullYear()===y.getFullYear()?(x.getDate()===y.getDate()?'':x.getDate()+'–'):x.getDate()+' '+MON[x.getMonth()]+(x.getFullYear()!==y.getFullYear()?' '+x.getFullYear():'')+' – ';
   return s+y.getDate()+' '+MON[y.getMonth()]+(yr?' '+y.getFullYear():'');}
-/* Invoicing rule. true = per job, every un-invoiced shift (no invoice number, not paid) and every un-invoiced cost (no invoice number), from any week, goes into the next invoice.
-   false = the old rule: costs dated after the week of the last un-invoiced shift wait for a later invoice. Never merges across jobs. */
-const MERGE_ALL_UNINVOICED=true;
 function jobGroups(cid){const g={};const get=k=>g[k]||(g[k]={inv:k,ents:[],mats:[]});
   Object.entries(state.entries).forEach(([id,e])=>{if(e.clientId!==cid)return;if(!e.end){if(!e.xeroInvoice&&!e.paid)get('').ents.push([id,e]);return;}get(e.xeroInvoice||(e.paid?'~paid':'')).ents.push([id,e]);});
   Object.entries(state.materials).forEach(([id,m])=>{if((m.clientId||'')!==cid)return;get(m.xeroInvoice||'').mats.push([id,m]);});
   return Object.values(g).map(x=>{x.ents.sort((p,q)=>p[1].start-q[1].start);x.mats.sort((p,q)=>p[1].date-q[1].date);x.later=[];
-    if(!MERGE_ALL_UNINVOICED&&x.inv===''&&x.ents.length){const cut=weekOf(Math.max(...x.ents.map(([,e])=>e.start)));x.later=x.mats.filter(([,m])=>effWeek(m)>cut);x.mats=x.mats.filter(([,m])=>effWeek(m)<=cut);}
+    if(x.inv===''&&x.ents.length){const cut=weekOf(Math.max(...x.ents.map(([,e])=>e.start)));x.later=x.mats.filter(([,m])=>effWeek(m)>cut);x.mats=x.mats.filter(([,m])=>effWeek(m)<=cut);}
     x.ms=0;x.lab=0;x.paidAt=0;let pn=0;x.ents.forEach(([,e])=>{const d=dur(e);x.ms+=d;x.lab+=d/3600000*rateOf(e);if(e.paid){pn++;x.paidAt=Math.max(x.paidAt,e.paid);}});
     x.lab=r2(x.lab);x.mat=r2(x.mats.reduce((t,[,m])=>t+(+m.amount||0),0));x.sub=r2(x.lab+x.mat);x.gst=r2(r2(x.lab*0.15)+r2(x.mat*0.15));x.tot=r2(x.sub+x.gst);
     x.st=x.inv===''?'open':(x.ents.length&&pn===x.ents.length?'paid':pn?'part':'due');
@@ -2575,35 +2442,7 @@ $('#mg-export').addEventListener('click',async()=>{
   showText('CSV export','Copy this and paste it into a spreadsheet or email. Saving files directly is not available here.',csv);
 });
 
-/* ---------- To invoice: jobs with hours or costs that are not on an invoice yet (same rule as the job page: jobGroups() group with no invoice number) ---------- */
-function toInvoiceList(){const out=[];
-  Object.keys(state.clients).forEach(cid=>{const x=jobGroups(cid).find(g=>g.inv==='');if(!x)return;
-    const later=x.later||[];if(!x.ents.length&&!x.mats.length)return;
-    out.push({cid,name:state.clients[cid].name,tot:x.tot,h:x.ms/3600000,n:x.ents.length,m:x.mats.length,first:Math.min(x.first,...x.ents.map(([,e])=>e.start),...x.mats.map(([,m])=>+m.date||Infinity)),later:later.length});});
-  return out.sort((a,b)=>a.first-b.first||b.tot-a.tot);}
-function ageTxt(t){const d=Math.floor((sod(Date.now())-sod(t))/86400000);return d<=0?'today':d===1?'1 day':d+' days';}
-function renderToInvoice(){const el=$('#ti-card');if(!el)return;const L=toInvoiceList();
-  const tab=document.querySelector('nav.tabs button[data-v="jobs"]');
-  if(tab){let b=tab.querySelector('.ti-badge');if(L.length){if(!b){b=document.createElement('span');b.className='ti-badge';tab.appendChild(b);}b.textContent=L.length>99?'99+':L.length;tab.setAttribute('aria-label','Client/Jobs, '+L.length+' to invoice');}
-    else{if(b)b.remove();tab.removeAttribute('aria-label');}}
-  if(!Object.keys(state.clients).length){el.hidden=true;el.innerHTML='';return;}
-  el.hidden=false;
-  if(!L.length){el.className='owed none ti';el.innerHTML='<span class="ti-ok">All invoiced</span>';return;}
-  const sum=r2(L.reduce((t,x)=>t+x.tot,0));
-  const rows=L.map(x=>{const d=Math.floor((sod(Date.now())-sod(x.first))/86400000);
-    const bits=[];if(x.h)bits.push(hrs(Math.round(x.h*100)/100));else if(x.m)bits.push(x.m+' cost'+(x.m>1?'s':''));bits.push(ageTxt(x.first));
-    return `<button type="button" class="ow-r du ti-r" data-toinv="${esc(x.cid)}"><span class="ow-n"><span class="ti-n">${esc(x.name)}</span><span class="ti-s${d>=14?' old':''}">${esc(bits.join(' · '))}</span></span><span class="ow-v">${esc(money.format(x.tot))}</span></button>`;});
-  el.className='owed jm ti';
-  el.innerHTML=`<div class="ow-h ti-h"><span>To invoice · ${L.length} job${L.length>1?'s':''}</span>${L.length>1?`<span class="ti-t">${esc(money.format(sum))}</span>`:''}</div>`+foldRest(rows,3,'job');}
-document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-toinv]');if(!b)return;const cid=b.dataset.toinv;if(!state.clients[cid])return;
-  jClient=cid;try{localStorage.setItem(LS+'.jobClient',cid);}catch(e){}try{openInv.add(cid+'|');}catch(e){}show('jobs');
-  requestAnimationFrame(()=>{const t=document.querySelector('[data-jtog="'+CSS.escape(cid+'|')+'"]');if(t){const y=t.getBoundingClientRect().top+window.scrollY-12;window.scrollTo(0,Math.max(0,y));}else window.scrollTo(0,0);});});
-window.__trToInvoice=()=>toInvoiceList().map(x=>Object.assign({},x,{age:ageTxt(x.first)}));
-window.__trPack=cid=>{const d=packData(cid);if(!d)return null;const csv=packCsv(d,{contact:'Test',inv:'INV-T',date:Date.now(),due:Date.now()});
-  const rows=csv.trim().split('\r\n').slice(1).map(r=>r.match(/("([^"]|"")*"|[^,]*)(,|$)/g).map(c=>c.replace(/,$/,'')));const qi=XERO_COLS.indexOf('*Quantity'),ui=XERO_COLS.indexOf('*UnitAmount');
-  const sub=r2(rows.reduce((t,r)=>t+(+r[qi])*(+r[ui]),0));
-  return {tot:d.x.tot,mat:d.x.mat,mats:d.x.mats.length,ents:d.x.ents.length,csvSubtotal:sub,csvTotalInclGst:r2(sub*1.15),text:packText(d,'')};};
-function render(){renderClock();renderToInvoice();renderImportOld();if(view==='clients'){renderClients();renderBackup();}if(view==='materials')renderMaterials();if(view==='jobs')renderJobs();if(view==='est')renderEst();}
+function render(){renderClock();if(view==='clients'){renderClients();renderBackup();}if(view==='materials')renderMaterials();if(view==='jobs')renderJobs();if(view==='est')renderEst();}
 let jobsTick=0;
 setInterval(()=>{tick();
   if(view==='jobs'&&running()&&++jobsTick%15===0){const out=$('#j-out'),ae=document.activeElement;
@@ -2677,17 +2516,6 @@ function importPlan(data){const mats=data.materials||{},invs=data.invoiceFiles||
   for(const [id,x] of Object.entries(invs)){const cur=state.invfiles[id];if(!lf[x.fileId]||!x.record||!state.clients[x.record.clientId]){plan.missing++;continue;}
     if(cur&&(cur.fileId||(cur.driveId&&cur.driveId!==x.from))){plan.already++;continue;}plan.invs.push([id,x]);}
   return plan;}
-/* put the files from an import file into the app (same for the Files route and the one-tap Drive import) */
-async function addBundleFiles(data,plan,prog){const lf=data.localFiles||{};
-  try{localStorage.setItem(LS+'.beforeImport',JSON.stringify(state));}catch(e){}
-  const blob=id=>blobOfB64(lf[id].data,lf[id].type);let n=0;const tot=plan.mats.length+plan.invs.length;
-  for(const [id,x] of plan.mats){if(prog)prog(n+1,tot);await window.__trFiles.put(x.fileId,blob(x.fileId));
-    const nm=Object.assign({},state.materials[id],{fileId:x.fileId,fileType:x.fileType||lf[x.fileId].type});delete nm.driveId;
-    if(x.noted&&lf[x.noted.fileId]){await window.__trFiles.put(x.noted.fileId,blob(x.noted.fileId));nm.notedFileId=x.noted.fileId;delete nm.notedId;}
-    state.materials[id]=nm;n++;}
-  for(const [id,x] of plan.invs){if(prog)prog(n+1,tot);await window.__trFiles.put(x.fileId,blob(x.fileId));
-    const rec=Object.assign({},x.record,{fileId:x.fileId});delete rec.driveId;state.invfiles[id]=rec;n++;}
-  saveLocal();return n;}
 function importFiles(data){const plan=importPlan(data),lf=data.localFiles||{};
   const nN=plan.mats.filter(([,x])=>x.noted&&lf[x.noted.fileId]).length;
   if(!plan.mats.length&&!plan.invs.length){msgSheet('Add files','Nothing to add: '+(plan.already?'these files are already in the app.':'this file doesn\'t match the receipts and invoices in the app.'));return;}
@@ -2699,8 +2527,15 @@ function importFiles(data){const plan=importPlan(data),lf=data.localFiles||{};
     <div class="btns"><button class="btn primary" id="if-do">Add files</button><button class="btn" id="if-no">Cancel</button></div>`);
   $('#if-no').addEventListener('click',closeSheet);
   const btn=$('#if-do');btn.addEventListener('click',async()=>{btn.disabled=true;btn.textContent='Adding…';
-    try{const n=await addBundleFiles(data,plan,(i,t)=>{btn.textContent='Adding… '+i+' of '+t;});
-      closeSheet();render();renderBackup();
+    try{try{localStorage.setItem(LS+'.beforeImport',JSON.stringify(state));}catch(e){}
+      const blob=id=>blobOfB64(lf[id].data,lf[id].type);let n=0;
+      for(const [id,x] of plan.mats){await window.__trFiles.put(x.fileId,blob(x.fileId));
+        const nm=Object.assign({},state.materials[id],{fileId:x.fileId,fileType:x.fileType||lf[x.fileId].type});delete nm.driveId;
+        if(x.noted&&lf[x.noted.fileId]){await window.__trFiles.put(x.noted.fileId,blob(x.noted.fileId));nm.notedFileId=x.noted.fileId;delete nm.notedId;}
+        state.materials[id]=nm;n++;}
+      for(const [id,x] of plan.invs){await window.__trFiles.put(x.fileId,blob(x.fileId));
+        const rec=Object.assign({},x.record,{fileId:x.fileId});delete rec.driveId;state.invfiles[id]=rec;n++;}
+      saveLocal();closeSheet();render();renderBackup();
       if(mcp&&!bkBusy){toast(n+' files added · putting them in Google Drive…');await runBackup(false);}
       else if(mcp)toast(n+' files added. They go to Google Drive after this backup finishes.');
       else msgSheet('Files added',n+' files are in the app now. Tap Connect Google Drive in Manage jobs and they are put in each address folder.');
@@ -2711,85 +2546,6 @@ window.__trMsg=(t,m)=>msgSheet(t,m);
 window.__trApp={hasLocalFiles:()=>Object.values(state.materials).some(m=>m&&m.fileId)||Object.values(state.invfiles).some(f=>f&&f.fileId),
   moveLocalFiles:()=>{if(mcp&&!bkBusy)return runBackup(true);}};
 if(window.__trDriveUi)window.__trDriveUi();
-
-/* ---------- old receipts: one tap brings them in from the import file in Google Drive ---------- */
-var IMPORT_FILE_ID=String(window.TR_IMPORT_FILE_ID||''),IMPORT_FOLDER_ID=String(window.TR_IMPORT_FOLDER_ID||''),PICKER_APP_ID=String(window.GOOGLE_PROJECT_NUMBER||'');
-var ioSet=k=>{try{return new Set(JSON.parse(localStorage.getItem(LS+k)||'[]'));}catch(e){return new Set();}};
-var ioOld=ioSet('.oldfiles'),ioGone=ioSet('.oldgone'),ioChecked=0,ioChecking=false,ioBusy=false;
-var ioSave=()=>{try{localStorage.setItem(LS+'.oldfiles',JSON.stringify([...ioOld]));localStorage.setItem(LS+'.oldgone',JSON.stringify([...ioGone]));}catch(e){}};
-/* costs and invoices whose file only exists in the old Claude folder */
-function ioRefs(){const r=[];
-  Object.entries(state.materials).forEach(([id,m])=>{if(!m)return;if(!m.fileId&&m.driveId&&m.driveId!=='saved')r.push([id,m.driveId]);if(!m.notedFileId&&m.notedId)r.push([id,m.notedId]);});
-  Object.entries(state.invfiles).forEach(([id,f])=>{if(f&&!f.fileId&&f.driveId&&f.driveId!=='saved')r.push([id,f.driveId]);});return r;}
-function ioCount(){return new Set(ioRefs().filter(([,d])=>ioOld.has(d)&&!ioGone.has(d)).map(([id])=>id)).size;}
-function ioIsOld(driveId){return ioOld.has(driveId)&&!ioGone.has(driveId);}
-async function ioCheck(force){const D=window.__trDrive;
-  if(ioChecking||!D||!D.isConnected||!D.isConnected()||navigator.onLine===false)return;
-  if(!force&&Date.now()-ioChecked<10*60000)return;ioChecking=true;
-  try{const ok=new Set(await D.appFileIds());ioChecked=Date.now();
-    ioOld=new Set(ioRefs().map(([,d])=>d).filter(d=>!ok.has(d)));ioSave();renderImportOld();}
-  catch(e){}finally{ioChecking=false;}}
-function renderImportOld(){if(!ioOld||!ioGone)return;const n=ioCount();
-  const h=n?`<div class="io-h"><span class="io-t">Old receipts need importing (${n})</span></div><div class="io-s">${n===1?'Its file is':'Their files are'} still in the old Claude folder in Google Drive. One tap brings them into the app.</div><button type="button" class="btn primary io-go" data-import-old data-tap>Import now</button>`:'';
-  document.querySelectorAll('.io-card').forEach(c=>{c.hidden=!n;if(c.innerHTML!==h)c.innerHTML=h;});
-  setTimeout(()=>ioCheck(false),0);}
-window.__trOld={isOld:ioIsOld,isGone:d=>ioGone.has(d),markOld:d=>{if(!ioOld.has(d)){ioOld.add(d);ioSave();renderImportOld();}},check:ioCheck};
-/* Google's file chooser, opened on the import file, so the app is allowed to read it (no extra permissions) */
-var pickerP=null;
-function loadPicker(){if(pickerP)return pickerP;pickerP=new Promise((res,rej)=>{
-  const go=()=>{try{window.gapi.load('picker',{callback:()=>res(),onerror:()=>{pickerP=null;rej({code:'server_unavailable'});}});}catch(e){pickerP=null;rej(e);}};
-  if(window.gapi&&window.gapi.load)return go();const s=document.createElement('script');s.src='https://apis.google.com/js/api.js';s.onload=go;
-  s.onerror=()=>{pickerP=null;s.remove();rej({code:'server_unavailable'});};document.head.appendChild(s);});return pickerP;}
-async function pickImportFile(){const D=window.__trDrive;await loadPicker();const tok=await D.token();
-  return new Promise(res=>{const P=google.picker;let v=new P.DocsView(P.ViewId.DOCS).setMimeTypes('application/json').setIncludeFolders(false).setMode(P.DocsViewMode.LIST);
-    if(IMPORT_FILE_ID&&typeof v.setFileIds==='function')v=v.setFileIds(IMPORT_FILE_ID);else if(IMPORT_FOLDER_ID)v=v.setParent(IMPORT_FOLDER_ID);
-    let b=new P.PickerBuilder().addView(v).setOAuthToken(tok).setAppId(PICKER_APP_ID).enableFeature(P.Feature.NAV_HIDDEN).setSelectableMimeTypes('application/json')
-      .setTitle('Tap "TimeRecorderBot files import.json", then Select').setCallback(d=>{const a=d[P.Response.ACTION];
-        if(a===P.Action.PICKED){const doc=(d[P.Response.DOCUMENTS]||[])[0];res(doc?doc[P.Document.ID]:null);}else if(a===P.Action.CANCEL)res(null);});
-    if(window.GOOGLE_PICKER_KEY)b=b.setDeveloperKey(String(window.GOOGLE_PICKER_KEY));
-    try{b=b.setOrigin(location.protocol+'//'+location.host);}catch(e){}
-    b.build().setVisible(true);});}
-async function importOld(){if(ioBusy)return;const D=window.__trDrive;if(tvClose)tvClose(false);
-  if(!D||!D.ready||!D.isConnected()||!mcp){msgSheet('Import old receipts','Connect Google Drive first (Manage jobs → Connect Google Drive), then tap Import now again.');return;}
-  if(navigator.onLine===false){msgSheet('Import old receipts','You\'re offline. Tap Import now again when you\'re back online.');return;}
-  ioBusy=true;
-  openSheet(`<h3>Import old receipts</h3><p class="hint" id="io-step" style="font-size:15px;color:var(--ink)">Getting the import file from Google Drive…</p>
-    <p class="hint" id="io-keep">Keep the app open until this finishes. It takes a minute or two.</p><div class="btns" id="io-btns"></div>`);
-  const step=t=>{const e=document.getElementById('io-step');if(e)e.textContent=t;};
-  const end=(t,msg)=>{ioBusy=false;openSheet(`<h3>${esc(t)}</h3><p class="hint" style="font-size:15px;color:var(--ink)">${esc(msg)}</p><div class="btns"><button class="btn primary" id="io-ok">OK</button></div>`);$('#io-ok').addEventListener('click',closeSheet);};
-  let obs=null;
-  try{let text=null;
-    if(IMPORT_FILE_ID){try{text=await D.readPicked(IMPORT_FILE_ID);}catch(e){if(!(e&&(e.code==='not_found'||e.code==='forbidden'||e.code==='not_app_file')))throw e;}}
-    if(text==null){step('Google Drive opens next: tap “TimeRecorderBot files import.json”, then Select.');
-      let id;try{id=await pickImportFile();}catch(e){throw {code:'picker',inner:e};}
-      if(!id){ioBusy=false;closeSheet();return;}
-      step('Getting the import file from Google Drive…');text=await D.readPicked(id);}
-    let data=null;try{data=JSON.parse(text);}catch(e){}
-    if(!data||data.kind!=='timerecorderbot-files')throw {code:'bad_file'};
-    const plan=importPlan(data),lf=data.localFiles||{};
-    /* old files the import file doesn't have: stop asking about them */
-    const has=new Set();Object.values(data.materials||{}).forEach(x=>{if(x&&x.from&&lf[x.fileId])has.add(x.from);if(x&&x.noted&&x.noted.from&&lf[x.noted.fileId])has.add(x.noted.from);});
-    Object.values(data.invoiceFiles||{}).forEach(x=>{if(x&&x.from&&lf[x.fileId])has.add(x.from);});
-    const planned=new Set(plan.mats.map(([id])=>id).concat(plan.invs.map(([id])=>id)));
-    ioRefs().forEach(([id,d])=>{if(ioOld.has(d)&&!planned.has(id)&&!has.has(d))ioGone.add(d);});ioSave();
-    if(!planned.size){renderImportOld();end('Import old receipts',ioCount()?'Nothing in the import file matches the receipts that are left.':'Nothing left to import: the old receipts are already in the app.');return;}
-    const n=await addBundleFiles(data,plan,(i,t)=>step('Adding files to the app… '+i+' of '+t));
-    render();renderBackup();renderImportOld();
-    step('Putting them in Google Drive → TimeRecorderBot → each address…');
-    const bk=$('#bk-go');if(bk&&window.MutationObserver){obs=new MutationObserver(()=>{if(bkBusy)step(bk.textContent);});obs.observe(bk,{childList:true,characterData:true,subtree:true});}
-    while(bkBusy)await new Promise(r=>setTimeout(r,500));
-    const left0=Object.values(state.materials).filter(m=>m&&m.fileId).length;
-    await runBackup(true);if(obs)obs.disconnect();obs=null;
-    const left=Object.values(state.materials).filter(m=>m&&m.fileId).length+Object.values(state.invfiles).filter(f=>f&&f.fileId).length;
-    ioCheck(true);renderImportOld();
-    end('Old receipts imported',n+' file'+(n===1?' is':'s are')+' in the app now'+(left?'. '+left+' are still being put in Google Drive — that finishes by itself at the next backup.':' and in Google Drive → TimeRecorderBot → each address.')+' Tap a receipt to see it.');
-  }catch(e){if(obs)obs.disconnect();ioBusy=false;console.warn('import old',e);
-    const c=e&&e.code;
-    end('Import old receipts',c==='bad_file'?'That file isn\'t the import file. Tap Import now and choose “TimeRecorderBot files import.json”.'
-      :c==='picker'?'Google\'s file chooser didn\'t open here. You can still use Manage jobs → Restore from a backup file with “TimeRecorderBot files import.json” from the Files app.'
-      :c==='needs_reauth'||c==='server_not_connected'?'Google Drive needs a quick OK first. Tap Import now again.'
-      :'Importing stopped partway. Tap Import now again — files already added are skipped.');}}
-document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-import-old]');if(!b)return;ev.preventDefault();importOld();});
 /* ---------- account sync ---------- */
 let syncState='init',pendT=null;
 function showSync(t){const el=$('#sync');el.textContent=t||'';el.hidden=!t;}
