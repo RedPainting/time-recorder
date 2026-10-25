@@ -583,6 +583,19 @@ button.job-c{align-self:flex-start;padding:2px 0;min-height:0}
 .pastebox{min-height:160px;white-space:pre-wrap;overflow:auto;max-height:40vh;-webkit-user-select:text;user-select:text}
 .pastebox:empty::before{content:attr(data-ph);color:var(--muted)}
 .pastebox img{max-width:100%}
+
+/* To invoice card + Jobs tab badge */
+#ti-card{margin-bottom:12px}
+.owed.ti .ti-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.owed.ti .ti-t{color:var(--warn,var(--accent));letter-spacing:0;font-variant-numeric:tabular-nums}
+.owed.ti .ti-r{background:none;border:0;padding:5px 0;margin:0;color:inherit;font:inherit;text-align:left;width:100%;align-items:center;cursor:pointer}
+.owed.ti .ti-r+.ti-r,.owed.ti .rest-in .ti-r{border-top:1px solid var(--line)}
+.owed.ti .ti-n{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.owed.ti .ti-s{display:block;font-size:13px;color:var(--muted)}
+.owed.ti .ti-s.old{color:var(--warn,var(--accent))}
+.owed.ti .ow-n{min-width:0}
+.owed.none.ti{padding:8px 12px;font-size:14px}
+nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-index:2;min-width:17px;height:17px;padding:0 5px;border-radius:9px;background:var(--warn,var(--accent));color:#1a1204;font-size:11px;font-weight:700;line-height:17px;text-align:center;font-variant-numeric:tabular-nums;box-sizing:border-box}
 </style>
 
 <main>
@@ -592,6 +605,7 @@ button.job-c{align-self:flex-start;padding:2px 0;min-height:0}
 
   <!-- CLOCK -->
   <section class="view" id="v-clock">
+    <div class="owed ti" id="ti-card" hidden></div>
     <div class="clock" id="clock">
       <div class="status"><span class="dot"></span><span id="status-txt">Checked out</span></div>
       <div id="elapsed">0:00:00</div>
@@ -2443,7 +2457,31 @@ $('#mg-export').addEventListener('click',async()=>{
   showText('CSV export','Copy this and paste it into a spreadsheet or email. Saving files directly is not available here.',csv);
 });
 
-function render(){renderClock();if(view==='clients'){renderClients();renderBackup();}if(view==='materials')renderMaterials();if(view==='jobs')renderJobs();if(view==='est')renderEst();}
+/* ---------- To invoice: jobs with hours or costs that are not on an invoice yet (same rule as the job page: jobGroups() group with no invoice number) ---------- */
+function toInvoiceList(){const out=[];
+  Object.keys(state.clients).forEach(cid=>{const x=jobGroups(cid).find(g=>g.inv==='');if(!x)return;
+    const later=x.later||[];if(!x.ents.length&&!x.mats.length)return;
+    out.push({cid,name:state.clients[cid].name,tot:x.tot,h:x.ms/3600000,n:x.ents.length,m:x.mats.length,first:x.first,later:later.length});});
+  return out.sort((a,b)=>a.first-b.first||b.tot-a.tot);}
+function ageTxt(t){const d=Math.floor((sod(Date.now())-sod(t))/86400000);return d<=0?'today':d===1?'1 day':d+' days';}
+function renderToInvoice(){const el=$('#ti-card');if(!el)return;const L=toInvoiceList();
+  const tab=document.querySelector('nav.tabs button[data-v="jobs"]');
+  if(tab){let b=tab.querySelector('.ti-badge');if(L.length){if(!b){b=document.createElement('span');b.className='ti-badge';tab.appendChild(b);}b.textContent=L.length>99?'99+':L.length;tab.setAttribute('aria-label','Client/Jobs, '+L.length+' to invoice');}
+    else{if(b)b.remove();tab.removeAttribute('aria-label');}}
+  if(!Object.keys(state.clients).length){el.hidden=true;el.innerHTML='';return;}
+  el.hidden=false;
+  if(!L.length){el.className='owed none ti';el.innerHTML='<span class="ti-ok">All invoiced</span>';return;}
+  const sum=r2(L.reduce((t,x)=>t+x.tot,0));
+  const rows=L.map(x=>{const d=Math.floor((sod(Date.now())-sod(x.first))/86400000);
+    const bits=[];if(x.h)bits.push(hrs(Math.round(x.h*100)/100));else if(x.m)bits.push(x.m+' cost'+(x.m>1?'s':''));bits.push(ageTxt(x.first));
+    return `<button type="button" class="ow-r du ti-r" data-toinv="${esc(x.cid)}"><span class="ow-n"><span class="ti-n">${esc(x.name)}</span><span class="ti-s${d>=14?' old':''}">${esc(bits.join(' · '))}</span></span><span class="ow-v">${esc(money.format(x.tot))}</span></button>`;});
+  el.className='owed jm ti';
+  el.innerHTML=`<div class="ow-h ti-h"><span>To invoice · ${L.length} job${L.length>1?'s':''}</span>${L.length>1?`<span class="ti-t">${esc(money.format(sum))}</span>`:''}</div>`+foldRest(rows,3,'job');}
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-toinv]');if(!b)return;const cid=b.dataset.toinv;if(!state.clients[cid])return;
+  jClient=cid;try{localStorage.setItem(LS+'.jobClient',cid);}catch(e){}try{openInv.add(cid+'|');}catch(e){}show('jobs');
+  requestAnimationFrame(()=>{const t=document.querySelector('[data-jtog="'+CSS.escape(cid+'|')+'"]');if(t){const y=t.getBoundingClientRect().top+window.scrollY-12;window.scrollTo(0,Math.max(0,y));}else window.scrollTo(0,0);});});
+window.__trToInvoice=()=>toInvoiceList().map(x=>Object.assign({},x,{age:ageTxt(x.first)}));
+function render(){renderClock();renderToInvoice();if(view==='clients'){renderClients();renderBackup();}if(view==='materials')renderMaterials();if(view==='jobs')renderJobs();if(view==='est')renderEst();}
 let jobsTick=0;
 setInterval(()=>{tick();
   if(view==='jobs'&&running()&&++jobsTick%15===0){const out=$('#j-out'),ae=document.activeElement;
