@@ -799,7 +799,12 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
 
   /* ---------- sign-in (Google Identity Services token client) ---------- */
   var tok=lsJ('token'),need=false,gisP=null,client=null,waiters=[],asking=false;
+  /* Google gives the app a 1-hour key (access token). Google's sign-in library can only fetch a new one from a tap
+     (it opens a small Google window that closes by itself), so: a key that is gone or has under 10 minutes left is
+     renewed on the next tap anywhere in the app. Until then everything is kept on this phone and Drive work waits. */
+  var EARLY=10*60000,waitTap=false,tapFails=0;
   function tokenOk(){return !!(tok&&tok.t&&tok.exp-60000>Date.now());}
+  function tokenFresh(){return !!(tok&&tok.t&&tok.exp-EARLY>Date.now());}
   function connected(){return READY&&lsGet('on')==='1';}
   function gisReady(){return !!(window.google&&google.accounts&&google.accounts.oauth2);}
   function loadGis(){if(gisP)return gisP;gisP=new Promise(function(res,rej){if(gisReady())return res();
@@ -809,24 +814,39 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   function flush(e){asking=false;var w=waiters;waiters=[];w.forEach(function(f){f(e);});}
   function onTok(r){
     if(r&&r.access_token&&(!google.accounts.oauth2.hasGrantedAllScopes||google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE))){
-      tok={t:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000};lsSet('token',JSON.stringify(tok));need=false;flush(null);}
+      tok={t:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000};lsSet('token',JSON.stringify(tok));need=false;waitTap=false;tapFails=0;flush(null);}
     else flush(err(r&&r.error==='access_denied'?'declined':'needs_reauth',r&&(r.error_description||r.error)));}
   function getClient(){if(!client)client=google.accounts.oauth2.initTokenClient({client_id:CID,scope:SCOPE,include_granted_scopes:false,
-    callback:onTok,error_callback:function(e){flush(err('needs_reauth',(e&&e.type)||'popup'));}});return client;}
-  /* call straight from a tap so the Google window is allowed to open; prompt '' = no questions after the first OK */
+    callback:onTok,error_callback:function(e){var t=(e&&e.type)||'popup';flush(err(t==='popup_failed_to_open'?'popup_blocked':'needs_reauth',t));}});return client;}
+  /* must run straight from a tap so the Google window may open; prompt '' = no questions after the first OK; login_hint = the account used before */
   function requestToken(first){return new Promise(function(res,rej){
     if(!READY)return rej(err('not_set_up'));
     if(!gisReady()){loadGis().then(function(){requestToken(first).then(res,rej);},rej);return;}
-    var done=false,to=setTimeout(function(){if(done)return;done=true;var i=waiters.indexOf(cb);if(i>=0)waiters.splice(i,1);if(!waiters.length)asking=false;rej(err('needs_reauth','timeout'));},first?300000:15000);
+    var done=false,to=setTimeout(function(){if(done)return;done=true;var i=waiters.indexOf(cb);if(i>=0)waiters.splice(i,1);if(!waiters.length)asking=false;rej(err('needs_reauth','timeout'));},first?300000:120000);
     function cb(e){if(done)return;done=true;clearTimeout(to);e?rej(e):res(tok.t);}
     waiters.push(cb);if(asking&&!first)return;asking=true;
-    try{getClient().requestAccessToken({prompt:first?'consent':''});}catch(e){flush(err('needs_reauth',String(e&&e.message||e)));}});}
-  var silentTried=0;
+    var o={prompt:first?'consent':''},em=lsGet('email');if(em&&!first)o.login_hint=em;
+    try{getClient().requestAccessToken(o);}catch(e){flush(err('needs_reauth',String(e&&e.message||e)));}});}
+  /* Drive work that starts while a new key is being fetched waits for it */
+  function waitForToken(){return new Promise(function(res,rej){var to=setTimeout(function(){var i=waiters.indexOf(cb);if(i>=0)waiters.splice(i,1);rej(err('needs_reauth','timeout'));},130000);
+    function cb(e){clearTimeout(to);e?rej(e):res(tok.t);}waiters.push(cb);});}
   function getToken(){if(tokenOk())return Promise.resolve(tok.t);
     if(!connected())return Promise.reject(err('server_not_connected'));
-    if(Date.now()-silentTried<5*60000&&!asking){setNeed(true);return Promise.reject(err('needs_reauth'));}
-    silentTried=Date.now();return requestToken(false).catch(function(e){setNeed(true);throw e&&e.code?e:err('needs_reauth');});}
+    if(asking)return waitForToken();
+    /* no tap to open the Google window with: wait quietly for the next tap */
+    if(!waitTap){waitTap=true;ui();}
+    return Promise.reject(err('needs_reauth','waiting for a tap'));}
   function setNeed(v){if(need!==v){need=v;ui();}}
+  function afterToken(){need=false;waitTap=false;tapFails=0;ui();sync();
+    if(!lsGet('email'))api('GET','https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)').then(J).then(function(a){var m=a&&a.user&&a.user.emailAddress;if(m){lsSet('email',m);ui();}}).catch(function(){});}
+  /* the tap itself: renew the key quietly; only if Google really needs you (window closed, declined, blocked twice) show Reconnect */
+  function tapRefresh(){requestToken(false).then(afterToken,function(e){var c=e&&e.code;
+      if(c==='popup_blocked'&&++tapFails<2){waitTap=true;ui();return;}
+      waitTap=false;setNeed(true);});}
+  function skipTap(t){if(!t||!t.closest)return true;
+    if(t.closest('input,select,textarea,option,label,#lf-rs,#gd-connect,[contenteditable]'))return true;
+    var a=t.closest('a[href]');if(a&&(a.target==='_blank'||/^https?:/i.test(a.getAttribute('href')||'')))return true;
+    return false;}
 
   /* ---------- Drive REST v3 ---------- */
   function api(method,url,body,headers,again){
@@ -835,7 +855,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
       return fetch(url,{method:method,headers:Object.assign({Authorization:'Bearer '+t},headers||{}),body:body}).catch(function(e){throw err('server_unavailable',String(e&&e.message||e));})
       .then(function(r){
         if(r.ok)return r;
-        if(r.status===401){tok=null;lsSet('token',null);if(!again){silentTried=0;return getToken().then(function(){return api(method,url,body,headers,true);});}setNeed(true);throw err('needs_reauth');}
+        if(r.status===401){tok=null;lsSet('token',null);if(!again){return getToken().then(function(){return api(method,url,body,headers,true);});}setNeed(true);throw err('needs_reauth');}
         return r.text().catch(function(){return '';}).then(function(tx){
           if(r.status===403&&/insufficient|scope|authError/i.test(tx)){setNeed(true);throw err('needs_reauth',tx.slice(0,200));}
           if(r.status===404)throw err('not_found','Drive file not found');
@@ -991,33 +1011,36 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
     if(!READY){window.__trMsg&&window.__trMsg('Google Drive','Google Drive isn\'t set up in this copy of the app yet. It needs a Google client ID first (see GOOGLE_CLIENT_ID at the top of index.html).');return;}
     var first=lsGet('on')!=='1';
     setBusy(true);
-    requestToken(first).then(function(){lsSet('on','1');need=false;silentTried=0;return ensureFolders();})
-      .then(function(){setBusy(false);goLive();ui();sync();})
+    requestToken(first).then(function(){lsSet('on','1');need=false;waitTap=false;tapFails=0;return ensureFolders();})
+      .then(function(){setBusy(false);goLive();afterToken();})
       .catch(function(e){setBusy(false);ui();var c=e&&e.code;
         if(c!=='declined'&&window.__trMsg)window.__trMsg('Google Drive',c==='server_unavailable'?'Google didn\'t answer. Check your connection and try again.':'Couldn\'t connect to Google Drive. Tap Connect Google Drive to try again.');});}
   var busy=false;function setBusy(v){busy=v;ui();}
   function ago(t){var d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
   function ui(){var b=document.getElementById('gd-connect'),n=document.getElementById('gd-note');if(!b||!n)return;
-    var on=connected(),ok=on&&tokenOk()&&!need;
-    b.hidden=ok;b.disabled=busy;b.textContent=busy?'Connecting to Google Drive…':on?'Reconnect Google Drive':'Connect Google Drive';
+    var on=connected(),ok=on&&tokenOk()&&!need,soft=on&&!ok&&!need;
+    b.hidden=ok||soft;b.disabled=busy;b.textContent=busy?'Connecting to Google Drive…':on?'Reconnect Google Drive':'Connect Google Drive';
+    n.classList.toggle('gd-soft',!!soft);var em=lsGet('email');
     n.textContent=!READY?'Google Drive isn\'t set up yet in this copy of the app (no Google client ID), so everything is only saved on this phone.'
       :!on?'Connect Google Drive to keep everything in a TimeRecorderBot folder in your Google Drive. The app can only see the files it makes itself.'
-      :!ok?'Google Drive needs reconnecting. Your changes are safe on this phone and go to Drive after you tap Reconnect Google Drive.'
-      :'Google Drive connected · everything is saved in the TimeRecorderBot folder.'+(navigator.onLine===false?' Offline now, changes go to Drive when you\'re back online.':lastErr&&lastErr!=='needs_reauth'?' Last sync didn\'t finish, it tries again by itself.':lastOk?' Last synced '+ago(lastOk)+'.':'');}
+      :soft?'Google Drive reconnects by itself on your next tap. Changes are safe on this phone meanwhile.'
+      :!ok?'Google Drive wants a quick OK. Tap Reconnect Google Drive once — your changes are safe on this phone.'
+      :'Google Drive connected'+(em?' ('+em+')':'')+' · everything is saved in the TimeRecorderBot folder.'+(navigator.onLine===false?' Offline now, changes go to Drive when you\'re back online.':lastErr&&lastErr!=='needs_reauth'?' Last sync didn\'t finish, it tries again by itself.':lastOk?' Last synced '+ago(lastOk)+'.':'');}
   window.__trDriveUi=ui;
   document.addEventListener('click',function(e){var t=e.target&&e.target.closest&&e.target.closest('#gd-connect');if(t){e.preventDefault();connect();return;}
-    /* token runs out after an hour: a tap on a Drive button (or the sync note) gets a fresh one with no questions */
-    if(connected()&&!tokenOk()&&!asking&&e.target.closest&&e.target.closest('#bk-go,#rs-go,#sd-go,#ap-go,#sync,[data-jpack],#pk-go')){silentTried=Date.now();requestToken(false).then(function(){need=false;ui();sync();},function(){setNeed(true);});}},true);
+    /* any tap renews a key that is gone or nearly gone (the tap still does what it normally does) */
+    if(connected()&&!need&&!asking&&!tokenFresh()&&gisReady()&&navigator.onLine!==false&&!skipTap(e.target))tapRefresh();},true);
   window.addEventListener('online',function(){ui();schedule(1000);});
   window.addEventListener('offline',ui);
-  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){ui();schedule(1500);}});
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){if(connected()&&!tokenOk()&&!need&&!waitTap)waitTap=true;ui();schedule(1500);}});
+  setInterval(function(){if(connected()&&!tokenOk()&&!need&&!waitTap){waitTap=true;ui();}},60000);
   setInterval(function(){if(document.visibilityState!=='hidden')sync();},120000);
   window.addEventListener('pagehide',function(){if(dirty())sync();});
   document.addEventListener('DOMContentLoaded',ui);
   if(READY){loadGis().catch(function(){});
     if(connected()){goLive();
-      /* reopening the app: try to get a new token quietly (works when the browser allows it, otherwise one tap on Reconnect) */
-      if(!tokenOk())loadGis().then(function(){silentTried=Date.now();return requestToken(false);}).then(function(){need=false;ui();sync();},function(){setNeed(true);});}}
+      /* reopening the app with an old key: nothing to tap yet, so just wait quietly for the first tap */
+      if(!tokenOk())waitTap=true;}}
 })();
 </script>
 <script>
