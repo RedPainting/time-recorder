@@ -584,6 +584,19 @@ button.job-c{align-self:flex-start;padding:2px 0;min-height:0}
 .pastebox:empty::before{content:attr(data-ph);color:var(--muted)}
 .pastebox img{max-width:100%}
 
+/* in-app file viewer */
+html.tv-open,html.tv-open body{overflow:hidden}
+.viewer.tv{background:#000;touch-action:none;will-change:transform}
+.viewer.tv .vh{gap:8px}
+.viewer.tv .vh .btn{min-height:36px;padding:6px 12px}
+.viewer.tv .vx{flex:none;width:38px;height:38px;border-radius:19px;border:1px solid var(--line);background:transparent;color:var(--text,#fff);font-size:18px;line-height:1;cursor:pointer}
+.viewer.tv .vb{display:block;position:relative;overflow:auto;padding:0;touch-action:pan-x pan-y;overscroll-behavior:contain}
+.viewer.tv .vz{width:100%;margin:0 auto;padding:10px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px}
+.viewer.tv .vz img,.viewer.tv .vz canvas{display:block;width:100%!important;max-width:none;height:auto;background:#fff;border-radius:4px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.viewer.tv .vspin{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.viewer.tv .vspin[hidden]{display:none}
+.viewer.tv .vspin span{width:30px;height:30px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:var(--accent,#fff);animation:tvspin .8s linear infinite}
+@keyframes tvspin{to{transform:rotate(360deg)}}
 /* To invoice card + Jobs tab badge */
 #ti-card{margin-bottom:12px}
 .owed.ti .ti-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
@@ -846,6 +859,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
       waitTap=false;setNeed(true);});}
   function skipTap(t){if(!t||!t.closest)return true;
     if(t.closest('input,select,textarea,option,label,#lf-rs,#gd-connect,[contenteditable]'))return true;
+    if(t.closest('[data-notap]')&&!t.closest('[data-tap]'))return true; /* e.g. Share in the file viewer: the share sheet needs the tap for itself */
     var a=t.closest('a[href]');if(a&&(a.target==='_blank'||/^https?:/i.test(a.getAttribute('href')||'')))return true;
     return false;}
 
@@ -1007,7 +1021,14 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   window.__trDrive={mcp:mcp,ready:READY,
     db:{collection:function(){coll=collection;return coll;}},
     user:{id:function(){return onP.then(function(){return 'drive';});}},
-    whenConnected:onP};
+    whenConnected:onP,
+    /* a receipt/invoice/photo the app made, as a file: from this phone if it was opened or saved before, otherwise from Drive (then kept on the phone) */
+    fileBlob:function(id){var fromCache=files?files.get('drive:'+id).catch(function(){return null;}):Promise.resolve(null);
+      return fromCache.then(function(hit){if(hit)return hit;
+        if(!connected())throw err('server_not_connected');if(navigator.onLine===false)throw err('offline');
+        return check(id).then(function(f){return api('GET',API+'/'+encodeURIComponent(id)+'?alt=media').then(function(r){return r.blob();}).then(function(b){
+          var t=f.mimeType||b.type;if(b.type!==t)b=new Blob([b],{type:t});if(files&&cacheable(t))files.put('drive:'+id,b).catch(function(){});return b;});});});},
+    cachedBlob:function(id){return files?files.get('drive:'+id).catch(function(){return null;}):Promise.resolve(null);}};
   function connect(){
     if(!READY){window.__trMsg&&window.__trMsg('Google Drive','Google Drive isn\'t set up in this copy of the app yet. It needs a Google client ID first (see GOOGLE_CLIENT_ID at the top of index.html).');return;}
     var first=lsGet('on')!=='1';
@@ -1299,51 +1320,100 @@ function matBlock(s){return s.mats.length?['Materials',...s.mats,'Total material
 let mAnchor=Date.now();
 function matsIn(a,b,cid){return Object.entries(state.materials).filter(([,m])=>m.date>=a&&m.date<b&&(cid===undefined||(m.clientId||'')===cid)).sort((x,y)=>x[1].date-y[1].date||(x[1].created||0)-(y[1].created||0));}
 function matLine(m){return tDate(m.date)+' | '+(m.supplier||'No supplier')+(m.description?' | '+m.description:'')+' | '+money.format(+m.amount||0)+' incl GST';}
-function invLink(m,id){return ((m.fileId||m.driveId)?` <button type="button" class="inv" data-view="${esc(id)}">${m.fileType==='application/pdf'?'PDF':'Photo'}</button>`:'')+(m.notedId?` <button type="button" class="inv" data-view-noted="${esc(id)}">Noted</button>`:'');}
+function invLink(m,id){return ((m.fileId||m.driveId)?` <button type="button" class="inv" data-view="${esc(id)}">${m.fileType==='application/pdf'?'PDF':'Photo'}</button>`:'')+((m.notedId||m.notedFileId)?` <button type="button" class="inv" data-view-noted="${esc(id)}">Noted</button>`:'');}
+/* ---------- in-app viewer for receipts, invoices, floorplans and photos: the file opens here, never in Google Drive ---------- */
 let pdfLib=null;
-function loadPdfJs(){if(pdfLib)return pdfLib;pdfLib=new Promise((res,rej)=>{const sc=document.createElement('script');
-  sc.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-  sc.onload=()=>{try{window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';res(window.pdfjsLib);}catch(e){rej(e);}};
-  sc.onerror=()=>{pdfLib=null;rej(new Error('load'));};document.head.appendChild(sc);});return pdfLib;}
+function loadPdfJs(){if(pdfLib)return pdfLib;
+  const load=(src,worker)=>new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=src;
+    sc.onload=()=>{try{const o=window.pdfjsLib.GlobalWorkerOptions;o.workerSrc=worker;
+      /* one worker kept for the whole session, so later PDFs open without fetching it again (offline too) */
+      if(new URL(worker).origin===location.origin){try{o.workerPort=new Worker(worker);}catch(e){}}
+      res(window.pdfjsLib);}catch(e){rej(e);}};
+    sc.onerror=()=>{sc.remove();rej(new Error('load'));};document.head.appendChild(sc);});
+  const CDN='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  /* pdf.js ships with the app (vendor/), so PDFs open offline too; the CDN is only a fallback for the single-file copy */
+  const own=window.__TR_SINGLE_FILE||location.protocol==='file:'?Promise.reject(new Error('single')):load(new URL('vendor/pdf.min.js',document.baseURI).href,new URL('vendor/pdf.worker.min.js',document.baseURI).href);
+  pdfLib=own.catch(()=>load(CDN+'pdf.min.js',CDN+'pdf.worker.min.js')).catch(e=>{pdfLib=null;throw e;});return pdfLib;}
+let tvClose=null;
+window.addEventListener('popstate',()=>{if(tvClose)tvClose(true);});
 async function viewFile(id,noted){
-  let m=state.materials[id]||state.invfiles[id];if(noted&&m&&m.notedId)m=Object.assign({},m,{driveId:m.notedId,fileId:null,fileType:'application/pdf'});if(!m||!(m.fileId||m.driveId))return;const isInv=!!m.invoice;
-  const fromDrive=!m.fileId&&m.driveId&&m.driveId!=='saved',url=m.fileId?'/_blob/'+m.fileId:'',isPdf=m.fileType==='application/pdf';
-  const dUrl=fromDrive?'https://drive.google.com/file/d/'+encodeURIComponent(m.driveId)+'/view':'';
-  const v=document.createElement('div');v.className='viewer';
-  v.innerHTML=`<div class="vh"><div class="vt">${esc(m.role?jfTitle(m):isInv?m.invoice+' · '+(state.clients[m.clientId]?state.clients[m.clientId].name:''):(m.supplier||'Receipt')+' · '+tDate(m.date)+' · '+money.format(+m.amount||0))}</div>
-    ${downloads?'<button class="btn" id="v-save" style="min-height:36px;padding:6px 10px" disabled>Save</button>':''}<button class="btn" id="v-zoom" style="min-height:36px;padding:6px 10px">Zoom</button><button class="btn primary" id="v-close" style="min-height:36px;padding:6px 12px">Close</button></div>
-    <div class="vb" id="v-body"><div class="msg">Loading…</div></div>`;
-  document.body.appendChild(v);
-  const body=v.querySelector('#v-body');let stop=false;
-  v.querySelector('#v-close').addEventListener('click',()=>{stop=true;v.remove();});
-  v.querySelector('#v-zoom').addEventListener('click',e=>{const z=body.classList.toggle('zoom');e.target.textContent=z?'Fit':'Zoom';});
-  let gotBlob=null;const sv=v.querySelector('#v-save');
-  const ready=buf=>{gotBlob=new Blob([buf],{type:m.fileType||'application/octet-stream'});if(sv)sv.disabled=false;return buf;};
-  if(sv)sv.addEventListener('click',async()=>{if(!gotBlob)return;
-    try{await downloads.save({filename:(isInv||m.role)?invName(m):rcptName(m,extOf(m.fileType||'')),data:gotBlob});toast('Saved to your phone');}
-    catch(e){if(e&&e.code==='declined')return;toast('Couldn\'t save the file');}});
-  const fail=(e)=>{body.innerHTML=`<div class="msg">${esc(fromDrive&&e&&e.code?mcpMsg(e,'Couldn\'t load this receipt from Google Drive.'):'Couldn\'t show this file here.')}</div>`+(dUrl?`<div class="msg"><a class="inv" href="${dUrl}" target="_blank" rel="noopener">Open in Google Drive</a></div>`:'')+(isPdf&&url?`<iframe src="${url}" title="Receipt"></iframe>`:'');};
-  let getBuf;
-  if(fromDrive){if(!mcp){fail();return;}
-    getBuf=()=>mcp.callTool(GD,'download_file_content',{fileId:m.driveId},{cache:{staleTime:300000,gcTime:3600000}}).then(r=>{const p=payloadOf(r);if(!p||typeof p.content!=='string')throw {code:'tool_error'};
-      const bin=atob(p.content);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u.buffer;});}
-  else getBuf=()=>fetch(url).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer();});
-  const getBuf0=getBuf;getBuf=()=>getBuf0().then(ready);
-  if(!isPdf){try{const buf=await getBuf();if(stop)return;const src=URL.createObjectURL(new Blob([buf],{type:m.fileType||'image/jpeg'}));
-      const img=new Image();img.alt='Receipt photo';img.onload=()=>{body.innerHTML='';body.appendChild(img);};img.onerror=()=>fail();img.src=src;}catch(e){if(!stop)fail(e);}return;}
-  try{
-    const [lib,buf]=await Promise.all([loadPdfJs(),getBuf()]);
-    const pdf=await lib.getDocument({data:buf}).promise;if(stop)return;body.innerHTML='';
-    const w=Math.min(body.clientWidth-20,900),dpr=Math.min(window.devicePixelRatio||1,3);
-    for(let i=1;i<=pdf.numPages&&!stop;i++){const pg=await pdf.getPage(i);
-      // turn the page so its text reads the right way up (some supplier PDFs arrive sideways or upside down)
-      let rot=pg.rotate;try{const tc=await pg.getTextContent();const cnt={};
-        tc.items.forEach(it=>{const st=(it.str||'').trim();if(!st)return;const t=it.transform;const d=((Math.round(Math.atan2(t[1],t[0])*2/Math.PI)*90)%360+360)%360;cnt[d]=(cnt[d]||0)+st.length;});
-        const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];if(best)rot=+best[0];}catch(e){}
-      const vb=pg.getViewport({scale:1,rotation:rot});
-      const vp=pg.getViewport({scale:(w/vb.width)*dpr*1.5,rotation:rot});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;c.style.width=w+'px';
-      body.appendChild(c);await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;}
-  }catch(e){if(!stop)fail(e);}
+  const m0=state.materials[id]||state.invfiles[id];if(!m0)return;let m=m0;
+  if(noted){if(m0.notedFileId)m=Object.assign({},m0,{fileId:m0.notedFileId,driveId:null,fileType:'application/pdf'});
+    else if(m0.notedId)m=Object.assign({},m0,{driveId:m0.notedId,fileId:null,fileType:'application/pdf'});else return;}
+  if(!(m.fileId||m.driveId))return;
+  if(tvClose)tvClose(false);
+  const isInv=!!m.invoice,localId=m.fileId||null,dId=!localId&&m.driveId&&m.driveId!=='saved'?m.driveId:null;
+  const title=m.role?jfTitle(m0):isInv?m.invoice+' · '+(state.clients[m.clientId]?state.clients[m.clientId].name:''):(m.supplier||'Receipt')+' · '+tDate(m.date)+' · '+money.format(+m.amount||0);
+  const v=document.createElement('div');v.className='viewer tv';v.setAttribute('data-notap','');v.setAttribute('role','dialog');v.setAttribute('aria-label',title);
+  v.innerHTML=`<div class="vh"><div class="vt">${esc(title+(noted?' · noted':''))}</div><button class="btn" id="v-share" disabled>Share</button><button class="vx" id="v-close" aria-label="Close">✕</button></div>
+    <div class="vb" id="v-body"><div class="vz" id="v-z"></div><div class="vspin" id="v-spin"><span></span></div></div>`;
+  document.body.appendChild(v);document.documentElement.classList.add('tv-open');
+  const body=v.querySelector('#v-body'),z=v.querySelector('#v-z'),spin=v.querySelector('#v-spin'),sh=v.querySelector('#v-share');
+  let stop=false,blob=null,url=null;
+  try{history.pushState({trViewer:1},'');}catch(e){}
+  const close=fromPop=>{if(stop)return;stop=true;tvClose=null;v.remove();document.documentElement.classList.remove('tv-open');if(url)setTimeout(()=>URL.revokeObjectURL(url),1000);
+    if(!fromPop&&history.state&&history.state.trViewer){try{history.back();}catch(e){}}};
+  tvClose=close;
+  v.querySelector('#v-close').addEventListener('click',()=>close(false));
+  /* Share / Save: the phone's share sheet with the file itself (Save to Files, Mail, Messages…) */
+  sh.addEventListener('click',async()=>{if(!blob)return;
+    const type=blob.type||m.fileType||'application/octet-stream';
+    let name=(isInv||m.role)?invName(m0):rcptName(m0,extOf(type));if(noted)name=name.replace(/(\.[a-z]+)$/i,' (noted)$1');
+    try{const f=new File([blob],name,{type});
+      if(navigator.canShare&&navigator.share&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});return;}}
+    catch(e){if(e&&e.name==='AbortError')return;}
+    try{await window.__trDownloads.save({filename:name,data:blob});}catch(e){if(!(e&&e.code==='declined'))toast('Couldn\'t share the file');}});
+  /* swipe down (on the title bar, or at the top of the file) closes */
+  {let y0=null,x0=0,dy=0,armed=false;
+    v.addEventListener('touchstart',e=>{if(e.touches.length!==1||scale>1.01){y0=null;return;}const onHead=!!e.target.closest('.vh');
+      armed=onHead||body.scrollTop<=0;y0=armed?e.touches[0].clientY:null;x0=e.touches[0].clientX;dy=0;},{passive:true});
+    v.addEventListener('touchmove',e=>{if(y0==null||e.touches.length!==1)return;dy=e.touches[0].clientY-y0;
+      if(dy>0&&Math.abs(dy)>Math.abs(e.touches[0].clientX-x0)){if(e.cancelable)e.preventDefault();v.style.transform=`translateY(${dy}px)`;v.style.opacity=String(Math.max(.4,1-dy/600));}},{passive:false});
+    v.addEventListener('touchend',()=>{if(y0==null)return;y0=null;if(dy>110){close(false);return;}v.style.transition='transform .18s,opacity .18s';v.style.transform='';v.style.opacity='';setTimeout(()=>{v.style.transition='';},200);});}
+  /* pinch to zoom, double-tap to zoom in/out; drag to move around when zoomed */
+  let scale=1;
+  const setScale=(s,cx,cy)=>{s=Math.max(1,Math.min(5,s));const r=body.getBoundingClientRect(),mx=cx-r.left,my=cy-r.top,k=s/scale;
+    const px=body.scrollLeft+mx,py=body.scrollTop+my;scale=s;z.style.width=(s*100)+'%';body.classList.toggle('zoomed',s>1.01);
+    body.scrollLeft=px*k-mx;body.scrollTop=py*k-my;};
+  {let d0=0,s0=1,lastTap=0;const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
+    body.addEventListener('touchstart',e=>{if(e.touches.length===2){d0=dist(e.touches);s0=scale;}
+      else if(e.touches.length===1){const now=Date.now();if(now-lastTap<300&&z.firstChild){setScale(scale>1.01?1:2.5,e.touches[0].clientX,e.touches[0].clientY);lastTap=0;if(e.cancelable)e.preventDefault();}else lastTap=now;}},{passive:false});
+    body.addEventListener('touchmove',e=>{if(e.touches.length===2&&d0){if(e.cancelable)e.preventDefault();
+      setScale(s0*dist(e.touches)/d0,(e.touches[0].clientX+e.touches[1].clientX)/2,(e.touches[0].clientY+e.touches[1].clientY)/2);}},{passive:false});
+    body.addEventListener('touchend',e=>{if(e.touches.length<2)d0=0;});
+    ['gesturestart','gesturechange'].forEach(t=>v.addEventListener(t,e=>e.preventDefault()));
+    body.addEventListener('dblclick',e=>setScale(scale>1.01?1:2.5,e.clientX,e.clientY));}
+  const msg=(t,retry)=>{spin.hidden=true;z.innerHTML=`<div class="msg">${esc(t)}</div>`+(retry?'<div class="msg"><button class="btn primary" data-tap id="v-retry">Try again</button></div>':'');
+    if(retry)z.querySelector('#v-retry').addEventListener('click',()=>{spin.hidden=false;z.innerHTML='';show();});};
+  const fail=e=>{if(stop)return;const c=e&&e.code;console.warn('viewer',c||e);
+    if(c==='not_found'||c==='not_app_file')msg('This file is still in the old Claude folder in Google Drive, which this app isn\'t allowed to open. To bring the old receipts into the app once: Manage jobs → Restore from a backup file → choose "TimeRecorderBot files import.json" (Files → Google Drive → TimeRecorderBot → App).');
+    else if(c==='missing_local')msg('This file isn\'t on this phone any more.');
+    else if(c==='offline'||navigator.onLine===false)msg('This file isn\'t saved on this phone yet. It opens here once you\'re online, and after that it works offline too.',true);
+    else if(c==='needs_reauth'||c==='server_not_connected'||c==='declined')msg('Couldn\'t reach Google Drive just now. Tap Try again.',true);
+    else msg('Couldn\'t show this file here. Tap Try again.',true);};
+  const getBlob=async()=>{
+    if(localId){const b=await window.__trFiles.get(localId);if(b)return b;throw {code:'missing_local'};}
+    const D=window.__trDrive;if(!dId||!D||!D.fileBlob)throw {code:'server_not_connected'};return D.fileBlob(dId);};
+  async function show(){
+    try{const b=await getBlob();if(stop)return;
+      const type=(m.fileType&&m.fileType!=='application/octet-stream')?m.fileType:(b.type||'image/jpeg');
+      blob=b.type===type?b:new Blob([b],{type});sh.disabled=false;
+      if(type!=='application/pdf'){url=URL.createObjectURL(blob);const img=new Image();img.alt=title;img.draggable=false;
+        await new Promise((res,rej)=>{img.onload=res;img.onerror=()=>rej({code:'bad_image'});img.src=url;});if(stop)return;
+        spin.hidden=true;z.innerHTML='';z.appendChild(img);return;}
+      const lib=await loadPdfJs();const pdf=await lib.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise;if(stop)return;
+      z.innerHTML='';const w=Math.max(200,body.clientWidth-20),dpr=Math.min(window.devicePixelRatio||1,3);
+      for(let i=1;i<=pdf.numPages&&!stop;i++){const pg=await pdf.getPage(i);
+        // turn the page so its text reads the right way up (some supplier PDFs arrive sideways or upside down)
+        let rot=pg.rotate;try{const tc=await pg.getTextContent();const cnt={};
+          tc.items.forEach(it=>{const st=(it.str||'').trim();if(!st)return;const t=it.transform;const d=((Math.round(Math.atan2(t[1],t[0])*2/Math.PI)*90)%360+360)%360;cnt[d]=(cnt[d]||0)+st.length;});
+          const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];if(best)rot=+best[0];}catch(e){}
+        const vb=pg.getViewport({scale:1,rotation:rot});const px=Math.min(w*dpr*1.5,1800);
+        const vp=pg.getViewport({scale:px/vb.width,rotation:rot});const c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);c.setAttribute('aria-label','Page '+i+' of '+pdf.numPages);
+        z.appendChild(c);if(i===1)spin.hidden=true;await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;}
+      spin.hidden=true;
+    }catch(e){fail(e);}}
+  show();
 }
 document.addEventListener('click',ev=>{const n=ev.target.closest('[data-view-noted]');if(n){ev.preventDefault();ev.stopPropagation();viewFile(n.dataset.viewNoted,true);return;}
   const b=ev.target.closest('[data-view]');if(!b)return;ev.preventDefault();ev.stopPropagation();viewFile(b.dataset.view);},true);
@@ -1516,7 +1586,7 @@ function editMaterial(id,m){
     ${(mcp||assets)?`<input id="x-file" class="input" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,image/*"><p class="hint">Saved straight to your Google Drive (TimeRecorderBot → Receipts).</p>`:'<p class="hint">Attaching files works when the app is opened in Claude, signed in.</p>'}</div>
   ${id&&m.fileType==='application/pdf'&&(m.driveId||m.fileId)&&mcp?`<div class="field filebox" id="x-notebox"><label for="x-wrong">Job note on the invoice</label>
     <p class="hint">Saves a copy of this invoice with a yellow note showing the job above. The original stays as it is.</p>
-    ${m.notedId?`<div class="cur">Noted copy saved <button type="button" class="inv" data-view-noted="${esc(id)}">View</button></div>`:''}
+    ${(m.notedId||m.notedFileId)?`<div class="cur">Noted copy saved <button type="button" class="inv" data-view-noted="${esc(id)}">View</button></div>`:''}
     <input id="x-wrong" class="input" placeholder="What the order no. says now, e.g. STOCK (optional)" autocomplete="off">
     <button type="button" class="btn" id="x-note">${m.notedId?'Make a new noted copy':'Add job note to invoice'}</button></div>`:''}
   <p class="err" id="x-err" hidden></p>
