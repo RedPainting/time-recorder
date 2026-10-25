@@ -22,7 +22,7 @@ p,li{color:#d1d1d6}.muted{color:#8e8e93;font-size:15px}a{color:#30d1bf}.card{bac
 <h2>Google Drive</h2>
 <p>If you choose to connect Google Drive, the app also saves this data in a folder called <b>TimeRecorderBot</b> in your own Google Drive, so it is backed up and the same on your other devices.</p>
 <ul>
-<li>The app only asks for the Google permission <b>drive.file</b> (https://www.googleapis.com/auth/drive.file). With it, the app can only see and change files and folders it created itself. It cannot see, read or change anything else in your Google Drive.</li>
+<li>The app asks for the Google Drive permission <b>drive</b> (https://www.googleapis.com/auth/drive), so it can open receipts and invoices you put in your TimeRecorderBot folder yourself. Google shows this as access to your whole Drive, but the app only ever reads, adds, moves or bins files inside your <b>TimeRecorderBot</b> folder in My Drive. It never opens, reads or changes anything outside that folder.</li>
 <li>The app talks to Google directly from your phone. There is no Time Recorder server, and your data and your Google sign-in token never pass through anyone else.</li>
 <li>The sign-in token is kept only on your phone and expires after about an hour.</li>
 <li>You can disconnect at any time at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Your files stay in your Drive until you delete them.</li>

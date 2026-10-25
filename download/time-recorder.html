@@ -775,17 +775,19 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});}catch(e){}
 })();
 
-/* ===== Google Drive storage: everything goes in a "TimeRecorderBot" folder in your Google Drive =====
-   Uses ONLY the scope https://www.googleapis.com/auth/drive.file : the app can only see files it made itself.
-   Every file and folder it makes is tagged appProperties {app:'timerecorderbot'} and every read, move or bin
-   checks that tag first, so nothing else in your Drive (like an old TimeRecorderClaude folder) is ever touched.
+/* ===== Google Drive storage: everything goes in the "TimeRecorderBot" folder in your Google Drive =====
+   Uses the scope https://www.googleapis.com/auth/drive so the app can open the receipts and invoices you copied
+   into TimeRecorderBot yourself. It still only works INSIDE that one folder: it adopts your existing TimeRecorderBot
+   folder in My Drive (never makes a second one) and every read, move or bin first checks that the file sits in that
+   folder tree. Ids it has not seen inside the tree are never asked about, so nothing else in your Drive is touched.
    The phone keeps a full copy (localStorage + IndexedDB) so the app works offline; changes sync when online. */
 (function(){
   var CID=String(window.GOOGLE_CLIENT_ID||'').trim();
   var READY=!!CID&&CID!=='PASTE_CLIENT_ID'&&/^https?:$/.test(location.protocol); /* Google sign-in needs the app's web address (not a file opened from Files) */
-  var SCOPE='https://www.googleapis.com/auth/drive.file';
+  var SCOPE='https://www.googleapis.com/auth/drive';
   var TAG='timerecorderbot',ROOT='TimeRecorderBot',FOLDER='application/vnd.google-apps.folder';
-  var SUBS=['App','Backups','Clients/Jobs','Receipts','Xero packs'];
+  var JOBS='Clients-Jobs',SUBS=['App','Backups',JOBS,'Receipts','Xero packs'];
+  var ROOT_SHA='510c15ae7a23af2bec0af66f2161755e11b16aa4160aa72229f492f24b82d4e6'; /* SHA-256 of your TimeRecorderBot folder id: picks it by id without writing the id here */
   var API='https://www.googleapis.com/drive/v3/files',UP='https://www.googleapis.com/upload/drive/v3/files';
   var FIELDS='id,name,mimeType,createdTime,modifiedTime,webViewLink,parents,appProperties,trashed,size';
   var LS='timeRecorder.v1',K=LS+'.gd.';
@@ -794,12 +796,13 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   function lsSet(k,v){try{if(v==null)localStorage.removeItem(K+k);else localStorage.setItem(K+k,v);}catch(e){}}
   function lsJ(k){try{return JSON.parse(lsGet(k)||'null');}catch(e){return null;}}
   function q(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
-  var MINE="appProperties has { key='app' and value='"+TAG+"' }";
   function err(code,message){return {code:code,message:message||code};}
 
   /* ---------- sign-in (Google Identity Services token client) ---------- */
-  var tok=lsJ('token'),need=false,gisP=null,client=null,waiters=[],asking=false;
-  function tokenOk(){return !!(tok&&tok.t&&tok.exp-60000>Date.now());}
+  var tok=lsJ('token');if(tok&&tok.s!==SCOPE)tok=null; /* a key from the old drive.file version does not count */
+  var need=false,gisP=null,client=null,waiters=[],asking=false;
+  function tokenOk(){return !!(tok&&tok.t&&tok.s===SCOPE&&tok.exp-60000>Date.now());}
+  function granted(){return lsGet('scope')===SCOPE;} /* false until you OK the new permission once */
   function connected(){return READY&&lsGet('on')==='1';}
   function gisReady(){return !!(window.google&&google.accounts&&google.accounts.oauth2);}
   function loadGis(){if(gisP)return gisP;gisP=new Promise(function(res,rej){if(gisReady())return res();
@@ -809,13 +812,14 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   function flush(e){asking=false;var w=waiters;waiters=[];w.forEach(function(f){f(e);});}
   function onTok(r){
     if(r&&r.access_token&&(!google.accounts.oauth2.hasGrantedAllScopes||google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE))){
-      tok={t:r.access_token,exp:Date.now()+(+r.expires_in||3600)*1000};lsSet('token',JSON.stringify(tok));need=false;flush(null);}
+      tok={t:r.access_token,s:SCOPE,exp:Date.now()+(+r.expires_in||3600)*1000};lsSet('token',JSON.stringify(tok));lsSet('scope',SCOPE);need=false;flush(null);}
     else flush(err(r&&r.error==='access_denied'?'declined':'needs_reauth',r&&(r.error_description||r.error)));}
   function getClient(){if(!client)client=google.accounts.oauth2.initTokenClient({client_id:CID,scope:SCOPE,include_granted_scopes:false,
     callback:onTok,error_callback:function(e){flush(err('needs_reauth',(e&&e.type)||'popup'));}});return client;}
   /* call straight from a tap so the Google window is allowed to open; prompt '' = no questions after the first OK */
   function requestToken(first){return new Promise(function(res,rej){
     if(!READY)return rej(err('not_set_up'));
+    if(!granted())first=true; /* new permission: the full Google window, with time to read it */
     if(!gisReady()){loadGis().then(function(){requestToken(first).then(res,rej);},rej);return;}
     var done=false,to=setTimeout(function(){if(done)return;done=true;var i=waiters.indexOf(cb);if(i>=0)waiters.splice(i,1);if(!waiters.length)asking=false;rej(err('needs_reauth','timeout'));},first?300000:15000);
     function cb(e){if(done)return;done=true;clearTimeout(to);e?rej(e):res(tok.t);}
@@ -824,6 +828,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   var silentTried=0;
   function getToken(){if(tokenOk())return Promise.resolve(tok.t);
     if(!connected())return Promise.reject(err('server_not_connected'));
+    if(!granted()){setNeed(true);return Promise.reject(err('needs_reauth','new permission'));} /* asked for with one tap on Reconnect, never in the background */
     if(Date.now()-silentTried<5*60000&&!asking){setNeed(true);return Promise.reject(err('needs_reauth'));}
     silentTried=Date.now();return requestToken(false).catch(function(e){setNeed(true);throw e&&e.code?e:err('needs_reauth');});}
   function setNeed(v){if(need!==v){need=v;ui();}}
@@ -846,28 +851,65 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
     return {id:f.id,title:f.name,name:f.name,mimeType:f.mimeType,createdTime:f.createdTime,modifiedTime:f.modifiedTime,viewUrl:link,parentId:(f.parents||[])[0]||null,size:f.size};}
   function list(query,pageSize,pageToken,orderBy){
     var u=API+'?spaces=drive&fields='+encodeURIComponent('nextPageToken,files('+FIELDS+')')+'&pageSize='+(pageSize||50)+'&q='+encodeURIComponent(query)+(orderBy?'&orderBy='+encodeURIComponent(orderBy):'')+(pageToken?'&pageToken='+encodeURIComponent(pageToken):'');
-    return api('GET',u).then(J).then(function(r){return {files:(r.files||[]).filter(isMine),nextPageToken:r.nextPageToken||null};});}
-  function isMine(f){return !!(f&&f.appProperties&&f.appProperties.app===TAG);}
-  var mine={};
-  /* safety check: only ever touch files this app made */
+    return api('GET',u).then(J).then(function(r){var fs=(r.files||[]).filter(inTree);fs.forEach(remember);return {files:fs,nextPageToken:r.nextPageToken||null};});}
+  /* the TimeRecorderBot folder tree: every id the app has seen inside it (2 = folder, 1 = file), kept on this phone */
+  var rootId=lsGet('root')||null,tree=lsJ('tree')||{},blocked=lsJ('blocked')||{},mine={},treeT=null;
+  if(rootId)tree[rootId]=2;
+  function saveTree(){clearTimeout(treeT);treeT=setTimeout(function(){lsSet('tree',JSON.stringify(tree));},300);}
+  function remember(f){if(!f||!f.id)return f;mine[f.id]=f;var v=f.mimeType===FOLDER?2:1;if(tree[f.id]!==v){tree[f.id]=v;saveTree();}return f;}
+  function forget(id){delete mine[id];if(tree[id]&&id!==rootId){delete tree[id];saveTree();}}
+  function inTree(f){if(!f||f.trashed)return false;if(rootId&&f.id===rootId)return true;return (f.parents||[]).some(function(p){return tree[p]===2;});}
+  function isFolderInTree(id){return !!id&&tree[id]===2;}
+  /* look through the whole TimeRecorderBot tree (only its own folders are listed), at most every 10 minutes */
+  var scanP=null,scanAt=0;
+  function scanTree(){if(scanP)return scanP;if(Date.now()-scanAt<10*60000)return Promise.resolve();
+    var seen={};
+    scanP=rootFolder().then(function(r){var level=[r.id],depth=0;seen[r.id]=1;
+      function page(qq,tk,acc){return list(qq,1000,tk).then(function(x){acc.push.apply(acc,x.files);return x.nextPageToken?page(qq,x.nextPageToken,acc):acc;});}
+      function step(){if(!level.length||depth++>10)return;var next=[],p=Promise.resolve();
+        for(var i=0;i<level.length;i+=20)(function(ch){p=p.then(function(){
+          return page('('+ch.map(function(id){return "'"+q(id)+"' in parents";}).join(' or ')+') and trashed = false',null,[]).then(function(fs){
+            fs.forEach(function(f){if(f.mimeType===FOLDER&&!seen[f.id]){seen[f.id]=1;next.push(f.id);}});});});})(level.slice(i,i+20));
+        return p.then(function(){level=next;return step();});}
+      return step();}).then(function(){scanAt=Date.now();scanP=null;},function(e){scanP=null;throw e;});
+    return scanP;}
+  /* safety check: only ever touch files inside the TimeRecorderBot folder */
   function check(id){if(!id||typeof id!=='string')return Promise.reject(err('tool_error','no file id'));
-    if(mine[id])return Promise.resolve(mine[id]);
-    return api('GET',API+'/'+encodeURIComponent(id)+'?fields='+encodeURIComponent(FIELDS)).then(J).then(function(f){
-      if(!isMine(f))throw err('not_app_file','This file was not made by the app, so it is left alone');mine[id]=f;return f;});}
+    if(blocked[id])return Promise.reject(err('not_app_file','This file is not in the TimeRecorderBot folder, so it is left alone'));
+    var known=tree[id]?Promise.resolve():scanTree();
+    return known.then(function(){if(!tree[id])throw err('not_app_file','This file is not in the TimeRecorderBot folder, so it is left alone');
+      if(mine[id]&&inTree(mine[id]))return mine[id];
+      return api('GET',API+'/'+encodeURIComponent(id)+'?fields='+encodeURIComponent(FIELDS)).then(J).then(function(f){
+        if(!inTree(f)){forget(id);throw err('not_app_file','This file is no longer in the TimeRecorderBot folder, so it is left alone');}return remember(f);});});}
   function multipart(method,url,meta,blob){var b='trb'+Math.random().toString(36).slice(2);
     var body=new Blob(['--'+b+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+b+'\r\nContent-Type: '+(blob.type||'application/octet-stream')+'\r\n\r\n',blob,'\r\n--'+b+'--\r\n']);
-    return api(method,url,body,{'Content-Type':'multipart/related; boundary='+b}).then(J).then(function(f){mine[f.id]=f;return f;});}
+    return api(method,url,body,{'Content-Type':'multipart/related; boundary='+b}).then(J).then(remember);}
   /* folders: one at a time, so two parts of the app never make the same folder twice */
   var lock=Promise.resolve(),fcache={};
   function locked(fn){var p=lock.then(fn,fn);lock=p.catch(function(){});return p;}
-  function rootFolder(){return folder(ROOT,null);}
-  function folder(name,parentId){var k=(parentId||'')+'|'+name;
+  /* your TimeRecorderBot folder in My Drive: found by id (remembered on this phone, or matched to ROOT_SHA),
+     otherwise the one non-trashed folder of that name in My Drive. A new one is only made when there is none at all. */
+  var rootP=null;
+  function sha(t){try{return crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)).then(function(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return ('0'+x.toString(16)).slice(-2);}).join('');});}catch(e){return Promise.resolve('');}}
+  function setRoot(f){if(rootId&&rootId!==f.id){tree={};mine={};fcache={};}rootId=f.id;lsSet('root',f.id);tree[f.id]=2;mine[f.id]=f;saveTree();return f;}
+  function rootFolder(){if(rootP)return rootP;
+    var byId=rootId?api('GET',API+'/'+encodeURIComponent(rootId)+'?fields='+encodeURIComponent(FIELDS)).then(J).then(function(f){return f&&!f.trashed&&f.mimeType===FOLDER?f:null;},function(e){if(e&&e.code==='not_found')return null;throw e;}):Promise.resolve(null);
+    rootP=byId.then(function(f){if(f)return f;
+      var u=API+'?spaces=drive&fields='+encodeURIComponent('files('+FIELDS+')')+'&pageSize=20&orderBy=createdTime&q='+encodeURIComponent("name = '"+q(ROOT)+"' and mimeType = '"+FOLDER+"' and trashed = false and 'root' in parents");
+      return api('GET',u).then(J).then(function(r){var fs=(r.files||[]).filter(function(x){return x&&!x.trashed;});
+        if(!fs.length){var md={name:ROOT,mimeType:FOLDER,appProperties:{app:TAG,role:'root'}};
+          return api('POST',API+'?fields='+encodeURIComponent(FIELDS),JSON.stringify(md),{'Content-Type':'application/json; charset=UTF-8'}).then(J);}
+        return Promise.all(fs.map(function(x){return sha(x.id);})).then(function(h){var i=h.indexOf(ROOT_SHA);return fs[i>=0?i:0];});});})
+    .then(setRoot,function(e){rootP=null;throw e;});
+    return rootP;}
+  function folder(name,parentId){if(name==='Clients/Jobs')name=JOBS;if(!parentId)return rootFolder();var k=parentId+'|'+name;
     return locked(function(){if(fcache[k])return fcache[k];
-      var qq="name = '"+q(name)+"' and mimeType = '"+FOLDER+"' and trashed = false and "+MINE+" and "+(parentId?"'"+q(parentId)+"' in parents":"appProperties has { key='role' and value='root' }");
+      if(!isFolderInTree(parentId))throw err('not_app_file','That folder is not in the TimeRecorderBot folder');
+      var qq="name = '"+q(name)+"' and mimeType = '"+FOLDER+"' and trashed = false and '"+q(parentId)+"' in parents";
       return list(qq,5,null,'createdTime').then(function(r){if(r.files[0])return r.files[0];
-        var md={name:name,mimeType:FOLDER,appProperties:{app:TAG,role:parentId?'folder':'root'}};if(parentId)md.parents=[parentId];
+        var md={name:name,mimeType:FOLDER,parents:[parentId],appProperties:{app:TAG,role:'folder'}};
         return api('POST',API+'?fields='+encodeURIComponent(FIELDS),JSON.stringify(md),{'Content-Type':'application/json; charset=UTF-8'}).then(J);})
-      .then(function(f){mine[f.id]=f;fcache[k]=f;return f;});});}
+      .then(function(f){remember(f);fcache[k]=f;return f;});});}
   function ensureFolders(){return rootFolder().then(function(r){var p=Promise.resolve();SUBS.forEach(function(n){p=p.then(function(){return folder(n,r.id);});});return p.then(function(){return r;});});}
   function parentOk(pid){return pid?check(pid).then(function(f){if(f.mimeType!==FOLDER)throw err('tool_error','not a folder');return pid;}):rootFolder().then(function(r){return r.id;});}
   function b64ToBlob(b64,type){var bin=atob(b64),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new Blob([u],{type:type||'application/octet-stream'});}
@@ -877,7 +919,14 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   /* ---------- the Google Drive tools the app already calls (same names and answers as before) ---------- */
   var tools={
     search_files:function(a){var s=String(a.query||'').replace(/\bparentId\s*=\s*'((?:\\.|[^'\\])*)'/g,"'$1' in parents").replace(/\btitle\s+(=|contains)\s/g,'name $1 ');
-      return list((s?'('+s+') and ':'')+'trashed = false and '+MINE,Math.min(a.pageSize||50,100),a.pageToken).then(function(r){return {files:r.files.map(out),nextPageToken:r.nextPageToken};});},
+      var ps=[],re=/'((?:\\.|[^'\\])*)'\s+in\s+parents/g,m;while((m=re.exec(s)))ps.push(m[1].replace(/\\(.)/g,'$1'));
+      var none={files:[],nextPageToken:null};
+      if(!ps.length){ /* no folder named: the TimeRecorderBot folder itself, or else only what is directly inside it */
+        if(/\bname\s*=\s*'TimeRecorderBot'/.test(s))return rootFolder().then(function(r){return {files:[out(r)],nextPageToken:null};});
+        return rootFolder().then(function(r){return tools.search_files(Object.assign({},a,{query:(s?'('+s+') and ':'')+"'"+q(r.id)+"' in parents"}));});}
+      var ok=function(){return ps.every(isFolderInTree);};
+      return rootFolder().then(function(){return ok()?null:scanTree();}).then(function(){if(!ok())return none;
+        return list('('+s+') and trashed = false',Math.min(a.pageSize||50,100),a.pageToken).then(function(r){return {files:r.files.map(out),nextPageToken:r.nextPageToken};});});},
     create_file:function(a){var title=String(a.title||'Untitled');
       if(a.mimeType===FOLDER){if(!a.parentId&&title===ROOT)return rootFolder().then(out);return parentOk(a.parentId).then(function(pid){return folder(title,pid);}).then(out);}
       var type=a.contentMimeType||'application/octet-stream',blob;
@@ -895,7 +944,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
           var t=f.mimeType||b.type;if(b.type!==t)b=new Blob([b],{type:t});if(files&&cacheable(t))files.put('drive:'+id,b).catch(function(){});return b;});});})
       .then(function(b){return blobToB64(b).then(function(c){return {content:c,mimeType:b.type};});});},
     trash_file:function(a){return check(a.fileId).then(function(){return api('PATCH',API+'/'+encodeURIComponent(a.fileId)+'?fields=id',JSON.stringify({trashed:true}),{'Content-Type':'application/json'}).then(J);})
-      .then(function(){delete mine[a.fileId];if(files)files.del('drive:'+a.fileId).catch(function(){});Object.keys(fcache).forEach(function(k){if(fcache[k].id===a.fileId)delete fcache[k];});return {ok:true};});},
+      .then(function(){forget(a.fileId);if(files)files.del('drive:'+a.fileId).catch(function(){});Object.keys(fcache).forEach(function(k){if(fcache[k].id===a.fileId)delete fcache[k];});return {ok:true};});},
     get_file:function(a){return check(a.fileId).then(function(f){var o=out(f);o.parents=(f.parents||[]).slice();return o;});},
     update_file:function(a){return check(a.fileId).then(function(f){
         var md={};if(a.title)md.name=String(a.title);
@@ -903,7 +952,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
         if(!a.parentId)return go();
         return check(a.parentId).then(function(p){if(p.mimeType!==FOLDER)throw err('tool_error','not a folder');var old=(f.parents||[]).filter(function(x){return x!==a.parentId;});
           return go('&addParents='+encodeURIComponent(a.parentId)+(old.length?'&removeParents='+encodeURIComponent(old.join(',')):''));});})
-      .then(function(f){mine[f.id]=f;Object.keys(fcache).forEach(function(k){if(fcache[k].id===f.id)delete fcache[k];});return out(f);});}
+      .then(function(f){remember(f);Object.keys(fcache).forEach(function(k){if(fcache[k].id===f.id)delete fcache[k];});return out(f);});}
   };
   var mcp={
     callTool:function(server,tool,args){if(server!=='Google Drive')return Promise.reject(err('not_in_manifest'));
@@ -937,9 +986,27 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   function safety(s,label){try{localStorage.setItem(K+'safety',JSON.stringify(toFile(s,{label:label})));}catch(e){}
     return rootFolder().then(function(r){return folder('Backups',r.id);}).then(function(b){
       return tools.create_file({title:'TimeRecorderBot backup '+stamp(Date.now())+' ('+label+').json',parentId:b.id,textContent:JSON.stringify(toFile(s),null,1),contentMimeType:'application/json'});});}
-  function stateFile(){var sy=lsJ('synced');
-    var byId=sy&&sy.fileId?api('GET',API+'/'+encodeURIComponent(sy.fileId)+'?fields='+encodeURIComponent(FIELDS)).then(J).then(function(f){if(!isMine(f))throw err('not_app_file');mine[f.id]=f;return f;}).then(function(f){return f.trashed?null:f;},function(e){if(e&&(e.code==='not_found'||e.code==='not_app_file'))return null;throw e;}):Promise.resolve(null);
-    return byId.then(function(f){if(f)return f;return list("appProperties has { key='kind' and value='state' } and trashed = false and "+MINE,10,null,'modifiedTime desc').then(function(r){return r.files[0]||null;});});}
+  function stateFile(){return rootFolder().then(function(r){return folder('App',r.id);}).then(function(a){
+    return list("name = 'TimeRecorderBot data.json' and trashed = false and '"+q(a.id)+"' in parents",10,null,'modifiedTime desc').then(function(r){return r.files[0]||null;});});}
+  /* one-off: a "relink map.json" in TimeRecorderBot → App points receipts and invoices at the copies in this folder */
+  var relinkChecked=false;
+  function relink(){if(relinkChecked)return Promise.resolve();
+    return rootFolder().then(function(r){return folder('App',r.id);}).then(function(a){
+      return list("name = 'relink map.json' and trashed = false and '"+q(a.id)+"' in parents",5,null,'modifiedTime desc');}).then(function(r){var f=r.files[0];
+      if(!f){relinkChecked=true;return;}var tag=f.id+'@'+(f.modifiedTime||'');if(lsGet('relinked')===tag){relinkChecked=true;return;}
+      return api('GET',API+'/'+encodeURIComponent(f.id)+'?alt=media').then(function(x){return x.json();}).then(function(m){applyRelink(m,tag);lsSet('relinked',tag);relinkChecked=true;scanAt=0;setTimeout(function(){scanTree().catch(function(){});},0);});});}
+  function applyRelink(m,tag){if(!m||m.kind!=='timerecorderbot-relink'||!m.files||typeof m.files!=='object')return 0;
+    if(m.root&&rootId&&m.root!==rootId)return 0;
+    var map=m.files,olds=Object.keys(map).filter(function(o){return map[o]&&map[o].id&&map[o].id!==o;});
+    olds.forEach(function(o){blocked[o]=1;});lsSet('blocked',JSON.stringify(blocked)); /* the old ids are never asked about */
+    var raw=null;try{raw=localStorage.getItem(LS);}catch(e){}if(!raw)return 0;
+    var n=0,t=raw;olds.forEach(function(o){if(t.indexOf(o)<0)return;var parts=t.split(o);n+=parts.length-1;t=parts.join(map[o].id);}); /* ids in records and in links */
+    var d;try{d=JSON.parse(t);}catch(e){return 0;}d.meta=d.meta||{};
+    var k=0,xp=d.meta.xeropacks;if(m.packs&&xp&&xp.map)Object.keys(m.packs).forEach(function(inv){if(xp.map[inv]&&xp.map[inv].id!==m.packs[inv]){xp.map[inv].id=m.packs[inv];k++;}});
+    if(m.folders&&m.folders.backups&&d.meta.backup&&!d.meta.backup.local){d.meta.backup.folderId=m.folders.backups;d.meta.backup.url='https://drive.google.com/drive/folders/'+m.folders.backups;}
+    d.meta.relink={at:Date.now(),files:n,packs:k,map:tag};
+    applying=true;try{localStorage.setItem(LS,JSON.stringify(d));localStorage.setItem(K+'changedAt',String(Date.now()));}catch(e){}finally{applying=false;}
+    console.log('Relinked '+n+' file links to the copies in TimeRecorderBot');emit(true);return n;}
   function download(id){return api('GET',API+'/'+encodeURIComponent(id)+'?alt=media').then(function(r){return r.text();}).then(function(t){var d=JSON.parse(t);if(!d||typeof d.entries!=='object')throw err('tool_error','bad data file');return d;});}
   function push(fileId,s,h){var at=Date.now(),blob=new Blob([JSON.stringify(toFile(s,{kind:'timerecorderbot-state',savedAt:at}))],{type:'application/json'});
     var md={appProperties:{app:TAG,kind:'state',savedAt:String(at)}};
@@ -952,10 +1019,13 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
     if(syncing){again=true;return Promise.resolve();}
     if(navigator.onLine===false){emitIf();return Promise.resolve();}
     syncing=true;again=false;
-    var s=readLocal(),h=hashOf(s),sy=lsJ('synced')||{};
-    return getToken().then(function(){return stateFile();}).then(function(f){
+    var s,h,sy=lsJ('synced')||{};
+    return getToken().then(function(){return rootFolder();}).then(function(){return relink();}).then(function(){s=readLocal();h=hashOf(s);return stateFile();}).then(function(f){
       var localDirty=sy.hash!==h;
       if(!f){if(isEmpty(s)&&!sy.fileId){lsSet('synced',JSON.stringify({fileId:null,savedAt:'',hash:h}));return null;}return push(null,s,h);}
+      /* first sync in this TimeRecorderBot folder: what is on this phone wins; a data file found there is kept as a backup first */
+      if(lsGet('adopted')!==rootId&&!isEmpty(s))return download(f.id).then(function(d){var rs=fromFile(d);if(hashOf(rs)===h){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:String((f.appProperties||{}).savedAt||''),hash:h}));return;}
+        return (isEmpty(rs)?Promise.resolve():safety(rs,'found in folder')).then(function(){return push(f.id,s,h);});});
       var rAt=String((f.appProperties||{}).savedAt||''),remoteChanged=rAt!==String(sy.savedAt||'')||f.id!==sy.fileId;
       if(!remoteChanged)return localDirty?push(f.id,s,h):null;
       return download(f.id).then(function(d){var rs=fromFile(d);
@@ -966,7 +1036,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
         var localAt=+lsGet('changedAt')||0;
         if(localAt>=(+rAt||0))return safety(rs,'other device').then(function(){return push(f.id,s,h);});
         return safety(s,'this phone').then(function(){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:rAt,hash:sy.hash}));applyRemote(d);});});
-    }).then(function(){syncing=false;lastErr='';lastOk=Date.now();lsSet('lastok',String(lastOk));
+    }).then(function(){syncing=false;lastErr='';lastOk=Date.now();lsSet('lastok',String(lastOk));if(rootId)lsSet('adopted',rootId);
       if(again||dirty()){again=false;schedule(1500);emitIf();}else emit(false);afterSync();},
     function(e){syncing=false;lastErr=(e&&e.code)||'error';console.warn('Drive sync waiting:',lastErr,e&&e.message||'');emitIf();ui();
       if(lastErr==='server_unavailable')schedule(60000);});}
@@ -989,7 +1059,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
     whenConnected:onP};
   function connect(){
     if(!READY){window.__trMsg&&window.__trMsg('Google Drive','Google Drive isn\'t set up in this copy of the app yet. It needs a Google client ID first (see GOOGLE_CLIENT_ID at the top of index.html).');return;}
-    var first=lsGet('on')!=='1';
+    var first=lsGet('on')!=='1'||!granted();
     setBusy(true);
     requestToken(first).then(function(){lsSet('on','1');need=false;silentTried=0;return ensureFolders();})
       .then(function(){setBusy(false);goLive();ui();sync();})
@@ -1001,13 +1071,14 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
     var on=connected(),ok=on&&tokenOk()&&!need;
     b.hidden=ok;b.disabled=busy;b.textContent=busy?'Connecting to Google Drive…':on?'Reconnect Google Drive':'Connect Google Drive';
     n.textContent=!READY?'Google Drive isn\'t set up yet in this copy of the app (no Google client ID), so everything is only saved on this phone.'
-      :!on?'Connect Google Drive to keep everything in a TimeRecorderBot folder in your Google Drive. The app can only see the files it makes itself.'
+      :!on?'Connect Google Drive to keep everything in the TimeRecorderBot folder in your Google Drive. The app only works inside that folder.'
+      :!granted()?'One-time step: tap Reconnect Google Drive and allow the new Google Drive permission, so the app can open the receipts and invoices in your TimeRecorderBot folder. Google may say the app isn\'t verified: tap Advanced, then Continue.'
       :!ok?'Google Drive needs reconnecting. Your changes are safe on this phone and go to Drive after you tap Reconnect Google Drive.'
       :'Google Drive connected · everything is saved in the TimeRecorderBot folder.'+(navigator.onLine===false?' Offline now, changes go to Drive when you\'re back online.':lastErr&&lastErr!=='needs_reauth'?' Last sync didn\'t finish, it tries again by itself.':lastOk?' Last synced '+ago(lastOk)+'.':'');}
   window.__trDriveUi=ui;
   document.addEventListener('click',function(e){var t=e.target&&e.target.closest&&e.target.closest('#gd-connect');if(t){e.preventDefault();connect();return;}
     /* token runs out after an hour: a tap on a Drive button (or the sync note) gets a fresh one with no questions */
-    if(connected()&&!tokenOk()&&!asking&&e.target.closest&&e.target.closest('#bk-go,#rs-go,#sd-go,#ap-go,#sync,[data-jpack],#pk-go')){silentTried=Date.now();requestToken(false).then(function(){need=false;ui();sync();},function(){setNeed(true);});}},true);
+    if(connected()&&granted()&&!tokenOk()&&!asking&&e.target.closest&&e.target.closest('#bk-go,#rs-go,#sd-go,#ap-go,#sync,[data-jpack],#pk-go')){silentTried=Date.now();requestToken(false).then(function(){need=false;ui();sync();},function(){setNeed(true);});}},true);
   window.addEventListener('online',function(){ui();schedule(1000);});
   window.addEventListener('offline',ui);
   document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){ui();schedule(1500);}});
@@ -1017,7 +1088,8 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   if(READY){loadGis().catch(function(){});
     if(connected()){goLive();
       /* reopening the app: try to get a new token quietly (works when the browser allows it, otherwise one tap on Reconnect) */
-      if(!tokenOk())loadGis().then(function(){silentTried=Date.now();return requestToken(false);}).then(function(){need=false;ui();sync();},function(){setNeed(true);});}}
+      if(!granted())setNeed(true); /* the new permission needs one tap on Reconnect Google Drive */
+      else if(!tokenOk())loadGis().then(function(){silentTried=Date.now();return requestToken(false);}).then(function(){need=false;ui();sync();},function(){setNeed(true);});}}
 })();
 </script>
 <script>
@@ -1701,7 +1773,7 @@ function renderBackup(){const out=$('#bk-out');if(!out)return;const info=state.m
   if(info.at)L.push(`<div class="ln">${esc('Last backup | '+longDay.format(info.at)+' '+tClock(info.at))}</div>`);else L.push('<div class="ln due">No backup made yet</div>');
   const days=info.at?Math.floor((Date.now()-info.at)/86400000):null;if(days!==null&&days>=30)L.push(`<div class="ln due">${esc('Last backup was '+days+' days ago')}</div>`);
   if(info.url)L.push(`<div class="ln"><a class="inv" href="${esc(info.url)}" target="_blank" rel="noopener">Open backup folder</a></div>`);
-  L.push('<div class="ln" style="color:var(--muted)">Saves all hours, materials, paid status and new receipt files to the "TimeRecorderBot" folder in your Google Drive. Every address has its own folder in Clients/Jobs, with Invoices, Receipts and Floorplan & photos inside. All Xero packs are together in the Xero packs folder.</div>');
+  L.push('<div class="ln" style="color:var(--muted)">Saves all hours, materials, paid status and new receipt files to the "TimeRecorderBot" folder in your Google Drive. Every address has its own folder in Clients-Jobs, with Invoices, Receipts and Floorplan & photos inside. All Xero packs are together in the Xero packs folder.</div>');
   L.push('<div class="ln" style="color:var(--muted)">Each backup also saves a copy of the app itself (the .html file) next to your data.</div>');
   L.push('<div class="ln" style="color:var(--muted)">Backups older than a week are moved to the Google Drive bin automatically. The newest backup is always kept.</div>');
   L.push('<div class="ln" style="color:var(--muted)">Automatic backup is on. It runs about every 6 hours while the app is open, when something has changed.</div>');
@@ -1813,7 +1885,7 @@ const SUB={inv:'Invoices',rcpt:'Receipts',job:'Floorplan & photos',pack:'Xero pa
 const fCache={};
 function cachedFolder(title,parentId){const k=(parentId||'')+'|'+title;if(!fCache[k])fCache[k]=gdFolder(title,parentId).catch(e=>{delete fCache[k];throw e;});return fCache[k];}
 function safeName(s){return String(s||'').replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ').trim();}
-const JOBS_DIR='Clients/Jobs';
+const JOBS_DIR='Clients-Jobs';
 async function addrFolderId(cid,sub){const r=await cachedFolder(BK_FOLDER);const c=cid&&state.clients[cid];
   if(!c||!safeName(c.name)){const f=await cachedFolder(SUB[sub],r.id);return f.id;}
   const j=await cachedFolder(JOBS_DIR,r.id);const a=await cachedFolder(safeName(c.name),j.id);const f=await cachedFolder(SUB[sub],a.id);return f.id;}
@@ -1826,8 +1898,8 @@ async function gdMove(fileId,parentId){await mcp.callTool(GD,'update_file',{file
 function addrOfTitle(t){t=String(t||'').toLowerCase();let best=null,bl=0;
   Object.entries(state.clients).forEach(([id,c])=>{const n=safeName(c.name).toLowerCase();if(n.length>=4&&n.length>bl&&t.includes(n)){best=id;bl=n.length;}});return best;}
 var sortBusy=false;
-/* Sort files into address folders. The app may only touch files it made itself (Google Drive drive.file permission),
-   so files that still live in the old TimeRecorderClaude folder are skipped and reported, and no folder is made for them. */
+/* Sort files into address folders. The app only touches files inside the TimeRecorderBot folder,
+   so files that live anywhere else are skipped and reported, and no folder is made for them. */
 function localFileCount(){let n=0;[state.materials,state.invfiles].forEach(b=>Object.values(b).forEach(m=>{if(m&&m.fileId)n++;}));return n;}
 async function sortDrive(quiet){if(sortBusy||!mcp)return;sortBusy=true;const b=$('#sd-go');const step=t=>{if(b)b.textContent=t;};if(b)b.disabled=true;
   const HARD=['needs_reauth','server_not_connected','not_in_manifest','approval_required','blocked_by_policy','selection_required'];
@@ -1836,7 +1908,7 @@ async function sortDrive(quiet){if(sortBusy||!mcp)return;sortBusy=true;const b=$
   try{
     /* A. files that are only on this phone: upload them straight into their address folders */
     if(!quiet&&localFileCount()&&!bkBusy){const n0=localFileCount();step('Uploading files from this phone…');await runBackup(true);uploaded=Math.max(0,n0-localFileCount());}
-    /* 0. address folders made earlier straight under TimeRecorderBot: move them into Clients/Jobs */
+    /* 0. address folders made earlier straight under TimeRecorderBot: move them into Clients-Jobs */
     {const root=await cachedFolder(BK_FOLDER);const jd=await cachedFolder(JOBS_DIR,root.id);const inJ=await gdList(jd.id);
       for(const f of await gdList(root.id)){if(f.mimeType!==FOLDER)continue;
         const cid=Object.keys(state.clients).find(id=>same(state.clients[id].name,f.title));if(!cid)continue;
@@ -1867,7 +1939,7 @@ async function sortDrive(quiet){if(sortBusy||!mcp)return;sortBusy=true;const b=$
       if(!keep){try{if(!(await gdList(of.id)).length)await mcp.callTool(GD,'trash_file',{fileId:of.id});}catch(e){}}}
     put('meta','drivesort',{at:Date.now(),map:done,skipped});
     if(!quiet){const line='Moved '+moved+' · uploaded '+uploaded+' · skipped '+skipped+(failed?' · '+failed+' could not be moved':'');
-      if(skipped)msgSheet('Sort files',line+'. '+skipped+' file'+(skipped===1?' is':'s are')+' still in your old TimeRecorderClaude folder. This app is only allowed to touch files it made itself, so it left '+(skipped===1?'it':'them')+' there and made no folders for '+(skipped===1?'it':'them')+'. To bring copies across, restore the “TimeRecorderBot files import” file (Manage jobs → Restore from a backup file).');
+      if(skipped)msgSheet('Sort files',line+'. '+skipped+' file'+(skipped===1?' is':'s are')+' not in your TimeRecorderBot folder. This app only works inside that folder, so it left '+(skipped===1?'it':'them')+' there and made no folders for '+(skipped===1?'it':'them')+'. To bring copies across, restore the “TimeRecorderBot files import” file (Manage jobs → Restore from a backup file).');
       else toast(line);}}
   catch(e){if(!quiet){const c=e&&e.code;toast(c==='not_in_manifest'||c==='approval_required'?'The app needs your OK to move files in Google Drive. Tap again and choose Allow.':mcpMsg(e,'Sorting didn\'t finish. Tap to try again.'));}
     if(Object.keys(done).length)put('meta','drivesort',{at:(state.meta.drivesort||{}).at||0,map:done});}
@@ -2547,7 +2619,7 @@ $('#lf-file').addEventListener('change',async ev=>{const f=ev.target.files&&ev.t
 });
 /* ---------- add copies of files from the old TimeRecorderClaude folder (a "TimeRecorderBot files import" file).
    Only links files to receipts / invoices; hours, clients and costs are not changed. The files then upload into
-   TimeRecorderBot → Clients/Jobs → <address> → Receipts / Invoices, made by this app. ---------- */
+   TimeRecorderBot → Clients-Jobs → <address> → Receipts / Invoices. ---------- */
 function importPlan(data){const mats=data.materials||{},invs=data.invoiceFiles||{},lf=data.localFiles||{};const plan={mats:[],invs:[],missing:0,already:0};
   for(const [id,x] of Object.entries(mats)){const m=state.materials[id];if(!m||!lf[x.fileId]){plan.missing++;continue;}
     if(m.fileId||(m.driveId&&m.driveId!=='saved'&&m.driveId!==x.from)){plan.already++;continue;}plan.mats.push([id,x]);}
@@ -2561,7 +2633,7 @@ function importFiles(data){const plan=importPlan(data),lf=data.localFiles||{};
   plan.invs.forEach(([,x])=>{const c=state.clients[x.record.clientId];const k=c?c.name:'No job';by[k]=by[k]||[0,0];by[k][1]++;});
   openSheet(`<h3>Add files from the old folder?</h3>
     <div class="rl">${Object.entries(by).map(([k,v])=>`<div class="h">${esc(k)}</div><div class="ln">${esc(v[0]+' receipt'+(v[0]===1?'':'s')+' | '+v[1]+' invoice'+(v[1]===1?'':'s'))}</div>`).join('')}</div>
-    <p class="hint">${esc((plan.mats.length+plan.invs.length+nN)+' files are added to the app and then put in Google Drive → TimeRecorderBot → Clients/Jobs → each address. Your hours, clients and costs are not changed.'+(plan.already?' '+plan.already+' are already in the app and are left as they are.':''))}</p>
+    <p class="hint">${esc((plan.mats.length+plan.invs.length+nN)+' files are added to the app and then put in Google Drive → TimeRecorderBot → Clients-Jobs → each address. Your hours, clients and costs are not changed.'+(plan.already?' '+plan.already+' are already in the app and are left as they are.':''))}</p>
     <div class="btns"><button class="btn primary" id="if-do">Add files</button><button class="btn" id="if-no">Cancel</button></div>`);
   $('#if-no').addEventListener('click',closeSheet);
   const btn=$('#if-do');btn.addEventListener('click',async()=>{btn.disabled=true;btn.textContent='Adding…';

@@ -1,6 +1,6 @@
 # Time Recorder
 
-Hours, jobs, materials and invoices tracker for TheDolk. Static PWA. Data is kept on the phone and, once Google Drive is connected, in a TimeRecorderBot folder in your own Google Drive (OAuth scope drive.file only: the app can only see files it made).
+Hours, jobs, materials and invoices tracker for TheDolk. Static PWA. Data is kept on the phone and, once Google Drive is connected, in a TimeRecorderBot folder in your own Google Drive (OAuth scope drive, but the app only reads and writes inside the TimeRecorderBot folder in My Drive).
 
 - App: https://rodgerdolk.github.io/time-recorder/
 - Single-file download: https://rodgerdolk.github.io/time-recorder/download/time-recorder.html
