@@ -632,6 +632,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
 #v-gst .ow-r.pr{flex-direction:column;align-items:flex-start;gap:1px}
 #v-gst .ow-r.pr .ow-v{white-space:normal;text-align:left;max-width:100%;overflow-wrap:anywhere;font-weight:500}
 #v-gst .ow-n{min-width:0}
+#v-gst .xact{display:flex;flex-wrap:wrap;gap:4px 16px;margin:2px 0 4px}#v-gst .xact .btn.link{padding:6px 0;min-height:0;font-size:14px}#v-gst .xact .btn.link.mute{color:var(--muted)}.xsg{color:var(--ink)}.xbulk{margin:6px 0 2px;border-top:1px solid var(--line);padding-top:6px}.xig{margin:6px 0;color:var(--muted)}.xig summary{cursor:pointer;padding:6px 0}.xpk{display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto;margin:8px 0}.xpk-j{text-align:left;justify-content:flex-start}.xpk-j.on{border-color:var(--accent)}.xpk-s{color:var(--muted);font-size:12px;margin-left:6px}.xch{padding:0 4px;min-height:0;font-size:13px}.xhow{color:var(--muted)}
 #v-gst .owed.tx-exp .ow-r,#v-gst .owed.tx-exp .ow-h,#v-gst .owed.tx-exp .ow-v,#v-gst .owed.tx-exp .ow-v.plain{color:var(--muted)}
 #v-gst .tx-rate{align-self:flex-start;text-align:left;padding:6px 0;min-height:36px;background:none;border:0;color:var(--accent);font-size:14px}
 .wk-x{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
@@ -1092,6 +1093,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
       Object.keys(A).forEach(function(id){o[id]=A[id];});
       Object.keys(B).forEach(function(id){if(!(id in A)){o[id]=B[id];return;}
         var x=A[id],y=B[id];if(JSON.stringify(x)===JSON.stringify(y))return;
+        if(k==='meta'&&id==='xlinks'&&x&&y&&x.map&&y.map){var lm=Object.assign({},x.map);Object.keys(y.map).forEach(function(n){var p=lm[n],q=y.map[n];if(!p||(+(q&&q.at)||0)>(+(p&&p.at)||0)||((+(q&&q.at)||0)===(+(p&&p.at)||0)&&preferB))lm[n]=q;});o[id]=Object.assign({},x,y,{map:lm,updated:Math.max(+x.updated||0,+y.updated||0)});return;}
         if(k==='meta'&&id==='xeropacks'&&x&&y&&x.map&&y.map){o[id]=Object.assign({},x,y,{map:preferB?Object.assign({},x.map,y.map):Object.assign({},y.map,x.map)});return;}
         var ux=+(x&&x.updated)||0,uy=+(y&&y.updated)||0;
         o[id]=ux!==uy?(uy>ux?y:x):(preferB?y:x);});
@@ -3036,22 +3038,90 @@ window.__trXeroIn=(d,meta)=>{if(!xeroOk(d)){xErr='bad_file';render();return fals
 window.__trXeroErr=c=>{xErr=c||'error';render();};
 const ymdT=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return m?Date.UTC(+m[1],+m[2]-1,+m[3]):NaN;};  /* a Xero date (NZ calendar day) -> a moment inside that NZ day */
 const ymdS=s=>{const t=ymdT(s);if(!isFinite(t))return '';const o=nzYMD(t);return o.d+' '+MON[o.m];};
-const XAB={street:'st',road:'rd',avenue:'ave',crescent:'cres',drive:'dr',place:'pl',terrace:'tce',lane:'ln',grove:'gr',highway:'hwy',parade:'pde',square:'sq',court:'ct',close:'cl',way:'wy'};
+const XAB={str:'st',street:'st',road:'rd',avenue:'ave',crescent:'cres',drive:'dr',place:'pl',terrace:'tce',lane:'ln',grove:'gr',highway:'hwy',parade:'pde',square:'sq',court:'ct',close:'cl',way:'wy'};
 /* job address matching: case, spaces and punctuation don't matter, Street/St, Road/Rd... count the same, and "12 Kowhai Lane, Karori" matches the job "12 Kowhai Lane" */
 function xNorm(s){return String(s||'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(Boolean).map(w=>XAB[w]||w).join(' ');}
-function xIndex(){if(xIdx)return xIdx;const d=xData(),I={list:[],byNo:{},byCid:{},unmatched:[]};xIdx=I;if(!d)return I;
+/* ---- matching Xero invoices to jobs ----
+   1 the app's own invoice number · 2 your own link / "not a job here" (app data, synced + backed up) · 3 the reference (job address)
+   4 fallback: a typo in the address, or the Xero contact + amount / work dates. Linked automatically only when one job is a confident match;
+     otherwise a suggestion you can accept with one tap. Never changes the Xero data or any invoice. */
+const XDAY=864e5,XWIN=30;
+function xLinks(){const m=state.meta.xlinks;return m&&m.map&&typeof m.map==='object'?m.map:{};}
+function xSetLink(key,v){const map=Object.assign({},xLinks());map[key]=Object.assign({at:Date.now()},v);put('meta','xlinks',{map,updated:Date.now()});}
+function xLev(a,b){if(a===b)return 0;const m=a.length,n=b.length;if(!m||!n)return m||n;let p=Array.from({length:n+1},(_,j)=>j);
+  for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c;}return p[n];}
+const XTYPE=new Set(Object.values(XAB).concat(['st','rd','ave','cres','dr','pl','tce','ln','gr','hwy','pde','sq','ct','cl','wy']));
+/* house number + street core ("5 joll st karori" -> {num:'5',core:'joll st'}) */
+function xAddr(k){const t=String(k||'').split(' ').filter(Boolean);let j=-1;for(let i=1;i<t.length;i++)if(/^\d+[a-z]?$/.test(t[i-1])&&/^[a-z]/.test(t[i])&&!/^\d/.test(t[i])){j=i;break;}
+  const num=j>0?t[j-1]:'',st=j>0?t.slice(j):t.filter(w=>/[a-z]/.test(w));let e=st.findIndex(w=>XTYPE.has(w));const core=(e>=0?st.slice(0,e+1):st.slice(0,2)).join(' ');return {num,core};}
+/* how a Xero reference relates to a job name: 'typo' (same number, street off by a letter or two), 'street' (same street, other/no number), 'other' (a different address), '' (no reference) */
+function xRefSim(ref,name){const r=xNorm(ref),n=xNorm(name);if(!r)return '';if(!/[a-z]{2}/.test(r))return '';
+  const A=xAddr(r),B=xAddr(n);if(!A.core||!B.core)return 'other';const d=xLev(A.core,B.core),tol=Math.max(A.core.length,B.core.length)>10?2:1;
+  if(d<=tol&&A.num&&A.num===B.num)return 'typo';if(d<=tol)return 'street';return 'other';}
+function xJobFacts(){const d=xData(),inX=new Set(((d&&d.invoices)||[]).map(v=>v&&invKey(v.number)));const F={};
+  Object.entries(state.clients).forEach(([cid,c])=>{if(!c)return;const days=[];
+    Object.values(state.entries).forEach(e=>{if(e&&e.clientId===cid&&e.start)days.push({t:e.start,billed:!!(e.xeroInvoice||e.paid)});});
+    Object.values(state.materials).forEach(m=>{if(m&&m.clientId===cid&&m.date)days.push({t:m.date,billed:!!(m.xeroInvoice||m.paid)});});
+    /* app invoices (and the not-invoiced work) that Xero doesn't have yet: their amounts can identify a Xero invoice */
+    const open=jobGroups(cid).filter(x=>x.inv!=='~paid'&&(x.inv===''||!inX.has(invKey(x.inv)))).map(x=>({inv:x.inv,sub:x.sub,tot:x.tot,last:x.last}));
+    F[cid]={cid,name:c.name||'',contact:xNorm(c.xeroContact),days,open};});return F;}
+function xDayNo(t){const o=nzYMD(t);return Date.UTC(o.y,o.m,o.d)/XDAY;}
+function xScore(o,F){const D=ymdT(o.invoiceDate)/XDAY,ct=xNorm(o.contact),out=[];
+  Object.values(F).forEach(f=>{const s={cid:f.cid,score:0,why:[]};
+    s.ref=xRefSim(o.ref,f.name);s.con=!ct||!f.contact?'?':ct===f.contact?'same':'diff';
+    const win=isFinite(D)?f.days.filter(x=>{const n=xDayNo(x.t);return n<=D+1&&n>=D-XWIN;}):[];s.work=win.length>0;s.unbilled=win.some(x=>!x.billed);
+    s.amount=isFinite(D)?f.open.find(g=>(Math.abs(g.sub-o.net)<=0.05||Math.abs(g.tot-o.total)<=0.05)&&g.sub>0&&Math.abs(xDayNo(g.last)-D)<=60)||null:null;
+    if(s.ref==='typo'){s.score+=5;s.why.push('address');}else if(s.ref==='street'){s.score+=3;s.why.push('street');}else if(s.ref==='other')s.score-=6;
+    if(s.con==='same'){s.score+=2;s.why.push('contact');}else if(s.con==='diff')s.score-=4;
+    if(s.amount){s.score+=4;s.why.push('amount');}
+    if(s.work){s.score+=2;s.why.push('dates');if(s.unbilled)s.score+=1;}
+    out.push(s);});
+  return out.sort((a,b)=>b.score-a.score);}
+/* auto-link only on one confident job; else a suggestion when one job clearly leads */
+function xGuess(o,F){const S=xScore(o,F),one=a=>a.length===1?a[0]:null;
+  let a=one(S.filter(s=>s.ref==='typo'&&s.con!=='diff'));if(a)return {auto:a,S};
+  a=one(S.filter(s=>s.amount&&s.con==='same'&&s.ref!=='other'));if(a)return {auto:a,S};
+  if(!o.ref.trim()){const same=S.filter(s=>s.con==='same'),w=same.filter(s=>s.work);if(w.length===1&&w[0].unbilled)return {auto:w[0],S};}
+  /* a suggestion needs more than the contact + dates: the address/street, the amount, or work here that isn't invoiced yet */
+  const t=S[0],u=S[1];if(t&&t.score>=3&&(!u||t.score-u.score>=2)&&(t.ref==='typo'||t.ref==='street'||t.amount||t.unbilled))return {sug:t,S};return {S};}
+function xIndex(){if(xIdx)return xIdx;const d=xData(),I={list:[],byNo:{},byCid:{},unmatched:[],ignored:[]};xIdx=I;if(!d)return I;
   const cl=Object.entries(state.clients).map(([cid,c])=>({cid,k:xNorm(c&&c.name)})).filter(c=>c.k),exact={};cl.forEach(c=>{(exact[c.k]=exact[c.k]||[]).push(c.cid);});
   const noCid={},scan=(v,cid)=>{if(v&&cid&&state.clients[cid]){const k=invKey(v);if(!noCid[k])noCid[k]=cid;}};
   Object.values(state.entries).forEach(e=>e&&scan(e.xeroInvoice,e.clientId));Object.values(state.materials).forEach(m=>m&&scan(m.xeroInvoice,m.clientId));
   const byRef=r=>{const k=xNorm(r);if(!k)return null;if(exact[k])return exact[k].length===1?exact[k][0]:null;
     const c=cl.filter(c=>k.startsWith(c.k+' ')||c.k.startsWith(k+' ')).sort((a,b)=>b.k.length-a.k.length);
     return c.length&&(c.length===1||c[0].k.length>c[1].k.length)?c[0].cid:null;};
+  const LK=xLinks();let F=null;
   d.invoices.forEach(v=>{if(!v||!v.number)return;const st=String(v.status||'').toUpperCase();if(st!=='PAID'&&st!=='AUTHORISED')return; /* drafts / voided don't count */
     const o={no:String(v.number),key:invKey(v.number),ref:String(v.reference||''),contact:String(v.contact||''),paid:st==='PAID',paidDate:v.paidDate||'',invoiceDate:v.invoiceDate||'',dueDate:v.dueDate||'',
       net:r2(+v.net||0),gst:r2(+v.gst||0),total:r2(+v.total||0),amountDue:r2(+v.amountDue||0)};
-    o.cid=noCid[o.key]||byRef(o.ref)||null;o.by=noCid[o.key]?'number':o.cid?'reference':'';
-    I.list.push(o);I.byNo[o.key]=o;if(o.cid)(I.byCid[o.cid]=I.byCid[o.cid]||[]).push(o);else I.unmatched.push(o);});
+    const lk=LK[o.key];o.cid=null;o.by='';
+    if(noCid[o.key]){o.cid=noCid[o.key];o.by='number';}
+    else if(lk&&lk.ign){o.by='ignored';}
+    else if(lk&&lk.cid&&state.clients[lk.cid]){o.cid=lk.cid;o.by='manual';}
+    else{const c=byRef(o.ref);if(c){o.cid=c;o.by='reference';}
+      else{F=F||xJobFacts();const g=xGuess(o,F);if(g.auto){o.cid=g.auto.cid;o.by='auto';o.why=g.auto.why;}else if(g.sug){o.sug=g.sug.cid;o.why=g.sug.why;}o.cands=g.S;}}
+    I.list.push(o);I.byNo[o.key]=o;if(o.cid)(I.byCid[o.cid]=I.byCid[o.cid]||[]).push(o);else if(o.by==='ignored')I.ignored.push(o);else I.unmatched.push(o);});
   return I;}
+const XWHY={address:'address',street:'same street',contact:'Xero contact',amount:'amount',dates:'work dates'};
+function xWhy(o){return (o.why||[]).map(w=>XWHY[w]||w).join(' + ');}
+/* the sheet: link to a job, not a job here, or back to automatic */
+function xPick(key){const o=xIndex().byNo[key];if(!o)return;const cur=xLinks()[key];
+  const sc={};(o.cands||[]).forEach(s=>sc[s.cid]=s.score);
+  const cl=Object.entries(state.clients).filter(([,c])=>c).sort((a,b)=>(sc[b[0]]||-99)-(sc[a[0]]||-99)||(a[1].hidden?1:0)-(b[1].hidden?1:0)||String(a[1].name).localeCompare(String(b[1].name)));
+  openSheet(`<h3>${esc(o.no)}</h3><p class="hint">${esc((o.ref||'No reference')+' · '+(o.contact||'no contact')+' · '+money.format(o.total)+(o.invoiceDate?' · '+ymdS(o.invoiceDate)+' '+String(o.invoiceDate).slice(0,4):''))}<br>Which job is this Xero invoice for? Only this app's link is saved (in TimeRecorderBot, with your data and backups); Xero isn't changed.</p>
+    <div class="xpk">${cl.map(([cid,c])=>`<button type="button" class="btn xpk-j${o.cid===cid?' on':''}" data-xlto="${esc(cid)}">${esc(c.name||'(no name)')}${o.sug===cid?' <span class="xpk-s">suggested</span>':''}${c.hidden?' <span class="xpk-s">hidden</span>':''}</button>`).join('')}</div>
+    <div class="btns"><button type="button" class="btn" data-xlign>Not a job here</button>${cur?'<button type="button" class="btn" data-xlauto>Back to automatic</button>':''}<button type="button" class="btn" data-xlx>Cancel</button></div>`);
+  const host=$('#sheet-host');host.querySelector('[data-xlx]').addEventListener('click',closeSheet);
+  host.querySelectorAll('[data-xlto]').forEach(b=>b.addEventListener('click',()=>{const cid=b.dataset.xlto;closeSheet();xSetLink(key,{cid});toast(o.no+' linked to '+((state.clients[cid]||{}).name||'job'));}));
+  host.querySelector('[data-xlign]').addEventListener('click',()=>{closeSheet();xSetLink(key,{ign:true});toast(o.no+' marked not a job here');});
+  const au=host.querySelector('[data-xlauto]');if(au)au.addEventListener('click',()=>{closeSheet();xSetLink(key,{auto:true});toast(o.no+': automatic matching');});}
+document.addEventListener('click',ev=>{const t=ev.target.closest&&ev.target.closest('[data-xlink],[data-xpick],[data-xunign],[data-xlink-ign],[data-xign-all]');if(!t)return;
+  if(t.dataset.xignAll!=null){const k=t.dataset.xignAll,L=xIndex().unmatched.filter(o=>xNorm(o.contact)===k);if(!L.length)return;const map=Object.assign({},xLinks()),at=Date.now();L.forEach(o=>map[o.key]={ign:true,at,bulk:1});put('meta','xlinks',{map,updated:at});toast(L.length+' invoices marked not a job here');return;}
+  if(t.dataset.xlinkIgn){const o=xIndex().byNo[t.dataset.xlinkIgn];xSetLink(t.dataset.xlinkIgn,{ign:true});toast((o?o.no:'Invoice')+' marked not a job here');return;}
+  if(t.dataset.xlink){const [key,cid]=t.dataset.xlink.split('|');const o=xIndex().byNo[key];xSetLink(key,{cid});toast((o?o.no:'Invoice')+' linked to '+((state.clients[cid]||{}).name||'job'));return;}
+  if(t.dataset.xpick){xPick(t.dataset.xpick);return;}
+  if(t.dataset.xunign){const o=xIndex().byNo[t.dataset.xunign];xSetLink(t.dataset.xunign,{auto:true});toast((o?o.no:'Invoice')+' back in the list');}});
 function xStatus(o){return o.paid?'Paid'+(o.paidDate?' '+ymdS(o.paidDate):''):'Not paid'+(o.dueDate?' · due '+ymdS(o.dueDate):'');}
 /* "Xero data from Wed 28 Oct, 6:31 am" (NZ time); amber when older than 7 days */
 function xStamp(now){const d=xData();if(!d)return null;const t=Date.parse(d.exportedAt||'');now=now||Date.now();
@@ -3158,10 +3228,17 @@ function renderGst(){const out=$('#gst-out');if(!out)return;const S=gstCalc(),X=
       +row('Income tax bands',bands||DASH,'pr')+row('ACC earners levy',acc||DASH,'pr')+row('GST rate',G&&isFinite(+G.gstRate)&&G.gstRate!=null?pct(+G.gstRate*100):DASH)
       +row('GST due dates',G&&G.dueDates?String(G.dueDates):DASH,'pr')+row('Income tax set-aside',G&&G.incomeTaxSetAsidePct!=null&&isFinite(+G.incomeTaxSetAsidePct)?pct(+G.incomeTaxSetAsidePct):DASH)
       +(R&&R.note?`<div class="tx-s">${esc(String(R.note))}</div>`:'')+'</div>');}
-  /* Xero invoices that don't match a job here */
-  {const U=xIndex().unmatched;if(U.length)L.push(`<div class="owed jm"><div class="ow-h">Xero invoices not matched to a job (${U.length})</div>`
-    +foldRest(U.slice().sort((a,b)=>String(b.invoiceDate).localeCompare(String(a.invoiceDate))).map(o=>`<div class="gst-i">${row(o.no+' · '+(o.ref||o.contact||'no reference'),money.format(o.total))}<div class="tx-s">${esc((o.invoiceDate?ymdS(o.invoiceDate)+' '+String(o.invoiceDate).slice(0,4)+' · ':'')+xStatus(o))}</div></div>`),3,'invoice')
-    +`<div class="tx-s">Matched by the Xero reference (the job address). These still count in the GST numbers above.</div></div>`);}
+  /* Xero invoices that don't match a job here: suggestion, link, pick another, or not a job here */
+  {const XI=xIndex(),U=XI.unmatched,IG=XI.ignored;
+    if(U.length||IG.length)L.push(`<div class="owed jm xum"><div class="ow-h">Xero invoices not matched to a job (${U.length})</div>`
+    +foldRest(U.slice().sort((a,b)=>(b.sug?1:0)-(a.sug?1:0)||String(b.invoiceDate).localeCompare(String(a.invoiceDate))).map(o=>{const sg=o.sug&&state.clients[o.sug];
+      return `<div class="gst-i">${row(o.no+' · '+(o.ref||o.contact||'no reference'),money.format(o.total))}<div class="tx-s">${esc((o.invoiceDate?ymdS(o.invoiceDate)+' '+String(o.invoiceDate).slice(0,4)+' · ':'')+(o.ref&&o.contact?o.contact+' · ':'')+xStatus(o))}</div>`
+        +(sg?`<div class="tx-s xsg">${esc('Looks like '+sg.name+' ('+xWhy(o)+')')}</div>`:'')
+        +`<div class="xact">${sg?`<button type="button" class="btn link" data-xlink="${esc(o.key+'|'+o.sug)}">${esc('Link to '+sg.name)}</button>`:''}<button type="button" class="btn link" data-xpick="${esc(o.key)}">${sg?'Other job…':'Pick a job…'}</button><button type="button" class="btn link mute" data-xlink-ign="${esc(o.key)}">Not a job here</button></div></div>`;}),4,'invoice')
+    +(()=>{const jc=new Set(Object.values(state.clients).map(c=>c&&xNorm(c.xeroContact)).filter(Boolean)),n={};U.forEach(o=>{const k=xNorm(o.contact);if(k&&!jc.has(k))(n[k]=n[k]||{c:o.contact,n:0}).n++;});
+      const B=Object.entries(n).filter(([,v])=>v.n>=2).sort((a,b)=>b[1].n-a[1].n);return B.length?`<div class="xbulk"><div class="tx-s">Xero contacts with no job in this app:</div><div class="xact">${B.map(([k,v])=>`<button type="button" class="btn link mute" data-xign-all="${esc(k)}">${esc('Not jobs here: all '+v.n+' from '+v.c)}</button>`).join('')}</div></div>`:'';})()
+    +(IG.length?`<details class="xig"><summary>${esc(IG.length+' marked not a job here')}</summary>${IG.map(o=>`<div class="gst-i">${row(o.no+' · '+(o.ref||o.contact||'no reference'),money.format(o.total))}<div class="xact"><button type="button" class="btn link" data-xunign="${esc(o.key)}">Put back</button></div></div>`).join('')}</details>`:'')
+    +`<div class="tx-s">Matched by invoice number, the Xero reference (the job address), or the Xero contact with the amount and work dates. These still count in the GST numbers above.</div></div>`);}
   L.push(`<button type="button" class="btn link tx-rate" data-txrate>${esc(S.rateSrc==='xero'?'Income tax set-aside: '+pct(S.rate)+' from the Xero data · your own rate '+pct(taxRate())+' is used when it has none · Change':'Income tax set-aside rate: '+pct(S.rate)+' · Change')}</button>`);
   out.innerHTML=L.join('');}
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-xref]');if(!b||xBusy)return;const D=window.__trDrive;if(!D||!D.readXero)return;
@@ -3179,9 +3256,9 @@ function xInvLine(x){if(!xData()||!x.inv||x.inv==='~paid')return '';const o=xInd
 function xJobCard(cid,groups){if(!xData())return '';const have=new Set(groups.filter(x=>x.inv&&x.inv!=='~paid').map(x=>invKey(x.inv)));
   const L=(xIndex().byCid[cid]||[]).filter(o=>!have.has(o.key)).sort((a,b)=>String(b.invoiceDate).localeCompare(String(a.invoiceDate)));
   const row=(n,v,cls)=>`<div class="ow-r${cls?' '+cls:''}"><span class="ow-n">${esc(n)}</span><span class="ow-v plain">${esc(v)}</span></div>`;
-  return xStampHtml()+(L.length?`<div class="owed jm xo"><div class="ow-h">Also in Xero for this job</div>`+foldRest(L.map(o=>`<div class="gst-i">${row(o.no+(o.invoiceDate?' · '+ymdS(o.invoiceDate)+' '+String(o.invoiceDate).slice(0,4):''),money.format(o.total),o.paid?'pd':'du')}<div class="tx-s">${esc(xStatus(o))}</div></div>`),3,'invoice')+'</div>':'');}
+  return xStampHtml()+(L.length?`<div class="owed jm xo"><div class="ow-h">Also in Xero for this job</div>`+foldRest(L.map(o=>`<div class="gst-i">${row(o.no+(o.invoiceDate?' · '+ymdS(o.invoiceDate)+' '+String(o.invoiceDate).slice(0,4):''),money.format(o.total),o.paid?'pd':'du')}<div class="tx-s">${esc(xStatus(o))}${o.by==='auto'||o.by==='manual'?` · <span class="xhow">${esc(o.by==='manual'?'linked by you':'matched by '+xWhy(o))}</span> <button type="button" class="btn link xch" data-xpick="${esc(o.key)}">Change</button>`:''}</div></div>`),3,'invoice')+'</div>':'');}
 window.__trTax={gstPeriod,taxYear,taxRate,setAside,gstRateX,gstCalc:now=>{const S=gstCalc(now);delete S.gstIn;S.exp=Object.assign({},S.exp,{list:S.exp.list.map(s=>s.no)});return S;},gstIn:(a,b,now)=>gstCalc(now).gstIn(a,b),
-  xIndex:()=>{const I=xIndex();return {list:I.list.map(o=>({no:o.no,cid:o.cid,by:o.by,paid:o.paid})),unmatched:I.unmatched.map(o=>o.no)};},xNorm,xStamp,nextInvNo:()=>nextInvNo(),ymdPeriod:d=>{const p=gstPeriod(ymdT(d));return p.label+' | due '+p.due;},ymdTaxYear:d=>taxYear(ymdT(d)).label,invJobs:(n,c)=>invJobs(n,c),
+  xIndex:()=>{const I=xIndex();return {list:I.list.map(o=>({no:o.no,cid:o.cid,by:o.by,paid:o.paid,sug:o.sug||null,why:o.why||[]})),unmatched:I.unmatched.map(o=>o.no),ignored:I.ignored.map(o=>o.no)};},xRefSim,xAddr,xLinks:()=>xLinks(),xNorm,xStamp,nextInvNo:()=>nextInvNo(),ymdPeriod:d=>{const p=gstPeriod(ymdT(d));return p.label+' | due '+p.due;},ymdTaxYear:d=>taxYear(ymdT(d)).label,invJobs:(n,c)=>invJobs(n,c),
   sales:now=>taxSales(now).map(s=>({src:s.src,no:s.no,cid:s.cid,paid:s.paid,t:s.t,gst:s.gst,net:s.net}))};
 function render(){xIdx=null;if(swBusy){swPending=true;return;}renderClock();renderToInvoice();renderTax();if(view==='clients'){renderClients();renderBackup();}if(view==='materials')renderMaterials();if(view==='jobs')renderJobs();if(view==='est')renderEst();if(view==='gst')renderGst();}
 let jobsTick=0;
