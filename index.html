@@ -622,6 +622,12 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
 #ti-card .ti-s{color:var(--muted);font-size:13px}
 #ti-card .ti-v{color:var(--muted);font-weight:500;font-size:14px}
 #ti-card .ti-r:active .ti-n{opacity:.6}
+/* swipe between tabs: short slide in from the swipe side (off when Reduce Motion is on) */
+.view.sw-l{animation:swL .2s ease-out}
+.view.sw-r{animation:swR .2s ease-out}
+@keyframes swL{from{opacity:.4;transform:translateX(28px)}to{opacity:1;transform:none}}
+@keyframes swR{from{opacity:.4;transform:translateX(-28px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.view.sw-l,.view.sw-r{animation:none!important}}
 </style>
 
 <main>
@@ -2836,6 +2842,20 @@ function show(v){view=v;const nv=v==='clients'?'jobs':v;document.querySelectorAl
   ['clock','materials','jobs','clients','est'].forEach(x=>$('#v-'+x).hidden=x!==v);render();window.scrollTo(0,0);}
 document.querySelectorAll('nav.tabs button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.v)));
 $('#j-manage').addEventListener('click',()=>show('clients'));
+/* swipe left/right on the page = next/previous bottom tab (same show() as the tab bar); vertical scrolling is never blocked */
+(function(){const ORDER=[...document.querySelectorAll('nav.tabs button[data-v]')].map(b=>b.dataset.v);let sw=null;
+  const hScroll=el=>{for(;el&&el!==document.body;el=el.parentElement){if(el.scrollWidth>el.clientWidth+2){const o=getComputedStyle(el).overflowX;if(o==='auto'||o==='scroll')return true;}}return false;};
+  const blocked=t=>!t||!t.closest||!!t.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"],.seg,nav.tabs,.sheet,.scrim,.viewer,.pastebox')||!!document.querySelector('#sheet-host .scrim,.scrim,.viewer')||hScroll(t);
+  document.addEventListener('touchstart',e=>{sw=null;if(e.touches.length!==1)return;const p=e.touches[0];
+    if(p.clientX<20||p.clientX>window.innerWidth-20||blocked(e.target))return;sw={x:p.clientX,y:p.clientY,t:Date.now()};},{passive:true});
+  document.addEventListener('touchmove',e=>{if(sw&&e.touches.length!==1)sw=null;},{passive:true});
+  document.addEventListener('touchcancel',()=>{sw=null;},{passive:true});
+  document.addEventListener('touchend',e=>{const s0=sw;sw=null;if(!s0||!e.changedTouches.length)return;const p=e.changedTouches[0];
+    const dx=p.clientX-s0.x,dy=p.clientY-s0.y;if(Date.now()-s0.t>700||Math.abs(dx)<60||Math.abs(dx)<1.5*Math.abs(dy))return;
+    if(document.querySelector('.scrim,.viewer'))return;const sel=window.getSelection&&String(window.getSelection());if(sel)return;
+    const cur=view==='clients'?'jobs':view;const i=ORDER.indexOf(cur);const j=i+(dx<0?1:-1);if(i<0||j<0||j>=ORDER.length)return;
+    show(ORDER[j]);const el=$('#v-'+ORDER[j]);if(el){el.classList.remove('sw-l','sw-r');void el.offsetWidth;el.classList.add(dx<0?'sw-l':'sw-r');}},{passive:true});
+  document.addEventListener('animationend',e=>{if(e.target.classList&&e.target.classList.contains('view'))e.target.classList.remove('sw-l','sw-r');});})();
 $('#mg-back').addEventListener('click',()=>show('jobs'));
 $('#mg-export').addEventListener('click',async()=>{
   const csv=buildCsv(),name='time-all-time.csv';
