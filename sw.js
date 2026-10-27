@@ -1,10 +1,11 @@
 /* Time Recorder service worker: opens offline after the first load. Data is never sent anywhere. */
-const CACHE='time-recorder-v16';
+const CACHE='time-recorder-v17';
+const OCR_CACHE='time-recorder-ocr-v5'; /* the on-phone receipt reader (ocr/v5/, about 11 MB): saved the first time Scan is used, kept across app updates */
 const CORE=['./','index.html','manifest.json','icons/apple-touch-icon.png','icons/icon-192.png','icons/icon-512.png'];
 const SCOPE=new URL(self.registration.scope).pathname; /* e.g. /time-recorder/ */
 const WAIT=3000; /* weak signal: after 3 seconds open the saved copy, the new version still arrives in the background */
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()));});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!==OCR_CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 function idbGet(id){return new Promise(res=>{try{const r=indexedDB.open('timeRecorder-files',1);
   r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('blobs'))r.result.createObjectStore('blobs');};
   r.onsuccess=()=>{try{const q=r.result.transaction('blobs','readonly').objectStore('blobs').get(id);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null);}catch(e){res(null);}};
@@ -23,6 +24,8 @@ self.addEventListener('fetch',e=>{const req=e.request;if(req.method!=='GET')retu
   if(url.origin===location.origin&&url.pathname.startsWith('/_blob/')){
     e.respondWith(idbGet(decodeURIComponent(url.pathname.slice(7))).then(b=>b?new Response(b,{headers:{'Content-Type':b.type||'application/octet-stream'}}):new Response('',{status:404})));return;}
   if(url.origin===location.origin&&(url.pathname.startsWith('/download/')||url.pathname.startsWith(SCOPE+'download/')))return;
+  if(url.origin===location.origin&&url.pathname.startsWith(SCOPE+'ocr/v5/')){ /* never changes: saved copy first */
+    e.respondWith(caches.open(OCR_CACHE).then(c=>c.match(req,{ignoreSearch:true}).then(hit=>hit||fetch(req).then(r=>{if(r&&r.ok)c.put(req,r.clone());return r;}))));return;}
   if(req.mode==='navigate'){
     if(isApp(url)){e.respondWith(appPage(e,req));return;}
     return; /* other pages (e.g. /classic/) go straight to the network and are never saved as the app's offline copy */}
