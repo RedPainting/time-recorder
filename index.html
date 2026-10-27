@@ -332,7 +332,7 @@ nav.tabs button[aria-selected="true"]::before{opacity:1;transform:scale(1)}
 .wk .wkb.pdfb{border-color:rgba(var(--accent-rgb),.7);color:var(--accent)}
 #j-saveall{width:100%}
 .jinv .input{flex:1;min-width:0}
-nav.tabs .in{grid-template-columns:repeat(4,1fr)!important}
+nav.tabs .in{grid-template-columns:repeat(5,1fr)!important}
 nav.tabs button{font-size:10.5px!important}
 nav.tabs button::before{width:46px!important;margin-left:-23px!important}
 /* Jobs: Manage button + manage page */
@@ -615,6 +615,29 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
 #tx-card .tx-t{color:var(--ink);font-weight:700;font-size:16px;display:inline-flex;align-items:center;gap:10px;white-space:nowrap;font-variant-numeric:tabular-nums}
 #tx-card .ti-c{width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg) translateY(-2px);transition:transform .2s}
 #tx-card.open .ti-c{transform:rotate(-135deg) translateY(-1px)}
+#tx-card .tx-go{width:7px;height:7px;border-right:2px solid var(--muted);border-top:2px solid var(--muted);transform:rotate(45deg)}
+#tx-card .tx-one{margin:-6px 0 0;padding:0 0 10px}
+#tx-card .tx-h{cursor:pointer}
+.xstamp{font-size:13px;color:var(--muted)}
+.xstamp.old{color:var(--warn)}
+.gst-src{display:flex;flex-direction:column;gap:2px}
+.gst-src .xref{align-self:flex-start;padding:4px 0;min-height:34px;font-size:14px}
+#v-gst .tx-s,.xo .tx-s{font-size:13px;color:var(--muted)}
+#v-gst .owed.jm .ow-h{text-transform:none;letter-spacing:0}
+#v-gst .gst-i,.xo .gst-i{padding:3px 0}
+#v-gst .gst-i+.gst-i,#v-gst .rest-in .gst-i,.xo .gst-i+.gst-i,.xo .rest-in .gst-i{border-top:1px solid var(--line)}
+#v-gst .gst-p{display:flex;flex-direction:column;gap:2px;padding:6px 0}
+#v-gst .gst-p+.gst-p{border-top:1px solid var(--line)}
+#v-gst .gst-pt{font-weight:600}
+#v-gst .ow-r.pr{flex-direction:column;align-items:flex-start;gap:1px}
+#v-gst .ow-r.pr .ow-v{white-space:normal;text-align:left;max-width:100%;overflow-wrap:anywhere;font-weight:500}
+#v-gst .ow-n{min-width:0}
+#v-gst .owed.tx-exp .ow-r,#v-gst .owed.tx-exp .ow-h,#v-gst .owed.tx-exp .ow-v,#v-gst .owed.tx-exp .ow-v.plain{color:var(--muted)}
+#v-gst .tx-rate{align-self:flex-start;text-align:left;padding:6px 0;min-height:36px;background:none;border:0;color:var(--accent);font-size:14px}
+.wk-x{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
+.wk-x.pd{color:var(--run)}
+.wk-x.du{color:var(--warn)}
+@media (max-width:374px){nav.tabs{padding-left:max(10px,env(safe-area-inset-left,0px))!important;padding-right:max(10px,env(safe-area-inset-right,0px))!important}}
 #tx-card .tx-rows{display:flex;flex-direction:column;gap:4px;padding:10px 0 6px}
 #tx-card .tx-s{font-size:13px;color:var(--muted)}
 #tx-card .tx-j{font-size:13px;font-weight:500;color:var(--muted);margin-top:8px}
@@ -705,6 +728,11 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
     <div id="est-out" class="section" style="gap:12px"></div>
   </section>
 
+  <!-- GST -->
+  <section class="view" id="v-gst" hidden>
+    <div id="gst-out" class="section" style="gap:12px"></div>
+  </section>
+
   <!-- CLIENTS -->
   <section class="view" id="v-clients" hidden>
     <div class="mg-top"><button type="button" class="btn" id="mg-back">‹ Client/Jobs</button><h3 class="mg-t">Manage jobs</h3></div>
@@ -749,6 +777,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
     <button role="tab" data-v="jobs" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-5h4v5"/></svg>Client/Jobs</button>
     <button role="tab" data-v="materials" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M3 8l9-5 9 5-9 5-9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg>Materials</button>
     <button role="tab" data-v="est" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h4"/></svg>Estimates</button>
+    <button role="tab" data-v="gst" aria-selected="false"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8.5 15.5l7-7"/><circle cx="9" cy="9" r="1.3"/><circle cx="15" cy="15" r="1.3"/></svg>GST</button>
   </div>
 </nav>
 
@@ -880,6 +909,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
 
   /* ---------- Drive REST v3 ---------- */
   function api(method,url,body,headers,again){
+    if(method!=='GET'&&touchesShared(url,body))return Promise.reject(err('read_only','The Timetracker shared data folder is read only, so nothing is saved there'));
     if(navigator.onLine===false)return Promise.reject(err('server_unavailable','offline'));
     return getToken().then(function(t){
       return fetch(url,{method:method,headers:Object.assign({Authorization:'Bearer '+t},headers||{}),body:body}).catch(function(e){throw err('server_unavailable',String(e&&e.message||e));})
@@ -920,6 +950,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
     return scanP;}
   /* safety check: only ever touch files inside the TimeRecorderBot folder */
   function check(id){if(!id||typeof id!=='string')return Promise.reject(err('tool_error','no file id'));
+    if(isShared(id))return Promise.reject(err('not_app_file','That file is in the read-only Timetracker shared data folder, so it is left alone'));
     if(blocked[id])return Promise.reject(err('not_app_file','This file is not in the TimeRecorderBot folder, so it is left alone'));
     var known=tree[id]?Promise.resolve():scanTree();
     return known.then(function(){if(!tree[id])throw err('not_app_file','This file is not in the TimeRecorderBot folder, so it is left alone');
@@ -1005,6 +1036,35 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
       try{return tools[tool](args||{}).then(function(p){return {payload:p};});}catch(e){return Promise.reject(err('tool_error',String(e&&e.message||e)));}},
     listTools:function(){return Promise.resolve({fileArgs:true,tools:Object.keys(tools)});}
   };
+
+  /* ---------- READ ONLY: Xero invoices from the "Timetracker shared data" folder (TimeRecorderClaude saves xero-invoices.json there).
+     Only GET requests ever go to that folder or its files: api() refuses any other request that names them, check() refuses their ids,
+     and they are never added to the TimeRecorderBot tree, so no save, move or bin can reach them. Nothing else of TimeRecorderClaude is opened. */
+  var SHARED='Timetracker shared data',XFILE='xero-invoices.json';
+  var SHARED_SHA='dbaa0aeb1fea486a04b457c5f1c933c6ca0ac29cd03c1d23c85f040d68012488'; /* SHA-256 of that folder's id: picks it by id without writing the id here */
+  var xids=lsJ('xids')||{};
+  function isShared(id){return !!id&&xids[id]===1;}
+  function touchesShared(url,body){var b=typeof body==='string'?body:'';for(var id in xids){if(String(url).indexOf(id)>=0||(b&&b.indexOf(id)>=0))return true;}return false;}
+  function sharedFolder(){var u=API+'?spaces=drive&fields='+encodeURIComponent('files(id,name,mimeType,parents,trashed)')+'&pageSize=10&q='+encodeURIComponent("name = '"+q(SHARED)+"' and mimeType = '"+FOLDER+"' and trashed = false and 'root' in parents");
+    return api('GET',u).then(J).then(function(r){var fs=(r.files||[]).filter(function(x){return x&&!x.trashed&&x.mimeType===FOLDER;});if(!fs.length)return null;
+      return Promise.all(fs.map(function(x){return sha(x.id);})).then(function(h){var i=h.indexOf(SHARED_SHA);return fs[i>=0?i:0];});});}
+  var xP=null,xAt=0;
+  function readXero(force){if(xP)return xP;
+    if(!READY||!connected())return Promise.reject(err('server_not_connected'));
+    if(navigator.onLine===false)return Promise.reject(err('server_unavailable','offline'));
+    if(!force&&Date.now()-xAt<5*60000)return Promise.resolve(null);
+    var A=function(n,a){var f=window[n];if(typeof f==='function')try{f(a[0],a[1]);}catch(e){}};
+    xP=getToken().then(sharedFolder).then(function(fo){if(!fo)throw err('not_found','no "'+SHARED+'" folder in My Drive');
+        if(!xids[fo.id]){xids[fo.id]=1;lsSet('xids',JSON.stringify(xids));}
+        var u=API+'?spaces=drive&fields='+encodeURIComponent('files(id,name,mimeType,modifiedTime,parents,trashed)')+'&pageSize=5&orderBy='+encodeURIComponent('modifiedTime desc')+'&q='+encodeURIComponent("name = '"+q(XFILE)+"' and '"+q(fo.id)+"' in parents and trashed = false");
+        return api('GET',u).then(J);})
+      .then(function(r){var f=((r&&r.files)||[]).filter(function(x){return x&&!x.trashed;})[0];if(!f)throw err('not_found','no '+XFILE+' in the shared folder yet');
+        if(!xids[f.id]){xids[f.id]=1;lsSet('xids',JSON.stringify(xids));}
+        return api('GET',API+'/'+encodeURIComponent(f.id)+'?alt=media').then(function(x){return x.text();}).then(function(tx){return {tx:tx,f:f};});})
+      .then(function(o){xP=null;xAt=Date.now();var d;try{d=JSON.parse(o.tx);}catch(e){throw err('tool_error',XFILE+' could not be read (not valid JSON)');}
+        A('__trXeroIn',[d,{fileTime:o.f.modifiedTime||''}]);return d;})
+      .catch(function(e){xP=null;xAt=Date.now();A('__trXeroErr',[(e&&e.code)||'error',(e&&e.message)||'']);throw e;});
+    return xP;}
 
   /* ---------- your data: one file (TimeRecorderBot → App → TimeRecorderBot data.json), kept in step with this phone ---------- */
   var applying=false,coll=null,handler=null,pendingShown=false,syncing=false,again=false,pushT=null,lastOk=+lsGet('lastok')||0,lastErr='';
@@ -1126,7 +1186,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   function emitIf(){if(handler&&!pendingShown&&dirty())emit(true);else ui();}
   /* receipts/photos that had to stay on the phone (offline) move to Drive once it answers again */
   var lastMove=0;
-  function afterSync(){var A=window.__trApp;if(!A||!A.hasLocalFiles||!A.hasLocalFiles())return;if(Date.now()-lastMove<10*60000)return;lastMove=Date.now();
+  function afterSync(){readXero(false).catch(function(){});var A=window.__trApp;if(!A||!A.hasLocalFiles||!A.hasLocalFiles())return;if(Date.now()-lastMove<10*60000)return;lastMove=Date.now();
     setTimeout(function(){try{A.moveLocalFiles();}catch(e){}},2000);}
   var collection={
     onSnapshot:function(fn){handler=fn;sync().then(function(){if(!lastOk||lastErr)emit(dirty());});return function(){handler=null;};},
@@ -1139,7 +1199,8 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   window.__trDrive={mcp:mcp,ready:READY,
     db:{collection:function(){coll=collection;return coll;}},
     user:{id:function(){return onP.then(function(){return 'drive';});}},
-    whenConnected:onP,hasToken:function(){return tokenOk()&&!need;}};
+    whenConnected:onP,hasToken:function(){return tokenOk()&&!need;},
+    readXero:function(){return readXero(true);},connected:function(){return connected();}};
   function connect(){
     if(!READY){window.__trMsg&&window.__trMsg('Google Drive','Google Drive isn\'t set up in this copy of the app yet. It needs a Google client ID first (see GOOGLE_CLIENT_ID at the top of index.html).');return;}
     var first=lsGet('on')!=='1'||!granted();
@@ -1176,7 +1237,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   document.addEventListener('click',function(e){var t=e.target&&e.target.closest&&e.target.closest('#gd-connect');if(t){e.preventDefault();connect();return;}
     /* the key runs out after an hour: a tap on a Drive button gets a new one right inside the tap (prompt '' = no questions
        once you have said OK before), then the button carries on as normal */
-    if(connected()&&(!tokenOk()||need)&&!asking&&e.target.closest&&e.target.closest('#bk-go,#rs-go,#sd-go,#ap-go,#sync,[data-jpack],#pk-go,[data-fid],#rs-do,[data-view],[data-view-noted],#x-save')){
+    if(connected()&&(!tokenOk()||need)&&!asking&&e.target.closest&&e.target.closest('#bk-go,#rs-go,#sd-go,#ap-go,#sync,[data-jpack],#pk-go,[data-fid],#rs-do,[data-view],[data-view-noted],#x-save,[data-xref]')){
       var bt=e.target.closest('button');if(bt&&bt.disabled)return;
       requestToken(false).then(function(){need=false;ui();sync();},function(){});}
     else if(e.target.closest&&e.target.closest('#sync')){if(!connected()){window.__trOpenBackup&&window.__trOpenBackup();}else if(tokenOk()&&!need){lastErr='';ui();schedule(0);}}},true);
@@ -1916,9 +1977,11 @@ async function makeNotedCopy(m,job,wrong){
   return driveUpload(new Blob([out],{type:'application/pdf'}),'application/pdf',name,inAddr(m.clientId,'rcpt'));}
 
 /* ---------- weekly invoice pack: Google Drive folder + Xero import file ---------- */
-function nextInvNo(){let mx=0;const scan=v=>{const m=/^INV-(\d+)$/i.exec(String(v||'').trim());if(m)mx=Math.max(mx,+m[1]);};
+/* next number = highest INV- number in this app OR in the Xero data, + 1 (same zero padding), so it never goes backwards or repeats */
+function nextInvNo(){let mx=0,w=4;const scan=v=>{const m=/^INV-(\d+)$/i.exec(String(v||'').trim());if(m){mx=Math.max(mx,+m[1]);w=Math.max(w,m[1].length);}};
   Object.values(state.entries).forEach(e=>scan(e.xeroInvoice));Object.values(state.materials).forEach(m=>scan(m.xeroInvoice));Object.values(state.invfiles).forEach(f=>scan(f.invoice));
-  return mx?'INV-'+String(mx+1).padStart(4,'0'):'';}
+  {const X=xData();if(X)X.invoices.forEach(v=>v&&scan(v.number));}
+  return mx?'INV-'+String(mx+1).padStart(w,'0'):'';}
 function weekStartOf(t){const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);return d.getTime();}
 function packData(cid){const c=state.clients[cid];const x0=c&&jobGroups(cid).find(g=>g.inv==='');if(!x0)return null;
   const x=Object.assign({},x0,{ents:x0.ents.filter(([,e])=>e.end)});if(x.ents.length!==x0.ents.length){x.ms=0;x.lab=0;x.ents.forEach(([,e])=>{const d=dur(e);x.ms+=d;x.lab+=d/3600000*rateOf(e);});x.lab=r2(x.lab);x.sub=r2(x.lab+x.mat);x.gst=r2(r2(x.lab*0.15)+r2(x.mat*0.15));x.tot=r2(x.sub+x.gst);if(!x.ents.length&&!x.mats.length)return null;}
@@ -2493,7 +2556,7 @@ function renderJobs0(){
     let h=`<div class="wk ${stc}"><div class="wk-top"><button class="wk-tog" data-jtog="${esc(k)}" aria-expanded="${open}">
       <span class="wk-t">${esc(invTitle(x))} <span class="wk-d">${esc(spanTxt(x.first,x.last,false))}</span></span>
       <span class="wk-c">${esc(hrs(x.ms/3600000)+(x.mat?' · '+money.format(x.mat)+' materials':''))}</span>
-      <span class="wk-h">${esc(money.format(x.tot))} <span class="wk-s">${esc(invStatus(x))}</span> <span class="chev">${open?'▴':'▾'}</span></span></button>${(()=>{const p=x.inv&&((state.meta.xeropacks||{}).map||{})[x.inv];return p&&p.id?`<a class="wkb pdfb" href="https://drive.google.com/drive/folders/${encodeURIComponent(p.id)}" target="_blank" rel="noopener" style="text-decoration:none">Pack</a>`:'';})()}${files.length?`<button type="button" class="wkb pdfb" data-view="${esc(files[0][0])}">PDF</button>`:''}${x.inv&&x.inv!=='~paid'?`<button type="button" class="wkb${x.st==='paid'?' is-paid':''}" data-jpaid="${esc(x.inv)}" data-st="${x.st==='paid'?'paid':'due'}">${x.st==='paid'?'Paid ✓':'Mark paid'}</button>`:''}</div>`;
+      <span class="wk-h">${esc(money.format(x.tot))} <span class="wk-s">${esc(invStatus(x))}</span> <span class="chev">${open?'▴':'▾'}</span></span>${xInvLine(x)}</button>${(()=>{const p=x.inv&&((state.meta.xeropacks||{}).map||{})[x.inv];return p&&p.id?`<a class="wkb pdfb" href="https://drive.google.com/drive/folders/${encodeURIComponent(p.id)}" target="_blank" rel="noopener" style="text-decoration:none">Pack</a>`:'';})()}${files.length?`<button type="button" class="wkb pdfb" data-view="${esc(files[0][0])}">PDF</button>`:''}${x.inv&&x.inv!=='~paid'?`<button type="button" class="wkb${x.st==='paid'?' is-paid':''}" data-jpaid="${esc(x.inv)}" data-st="${x.st==='paid'?'paid':'due'}">${x.st==='paid'?'Paid ✓':'Mark paid'}</button>`:''}</div>`;
     const pk=x.inv&&((state.meta.xeropacks||{}).map||{})[x.inv];
     if(open){h+='<div class="wk-rows">'+(x.inv&&x.inv!=='~paid'?'<div class="jfiles">'+(pk&&pk.id?`<a class="inv" href="https://drive.google.com/drive/folders/${encodeURIComponent(pk.id)}" target="_blank" rel="noopener">Open Xero pack</a>`:'')+files.map(([fid,f])=>`<button type="button" class="inv" data-view="${esc(fid)}">${esc((f.fileType==='application/pdf'?'Invoice PDF':'Invoice photo')+(files.length>1?' · '+(f.fileName||''):''))}</button>`).join('')+((mcp||assets)?`<label class="inv jadd">${files.length?'+ Add another':'+ Add invoice PDF'}<input type="file" accept="application/pdf,image/*" data-jfile="${esc(x.inv)}" hidden></label>`:'')+'</div>':'')+x.ents.map(([id,e])=>`<button class="ln${e.paid?' paid':''}" data-edit="${id}">${esc(tDate(e.start).slice(0,5)+' | '+tClock(e.start)+' – '+(e.end?tClock(e.end):'now')+' = '+hrs(dur(e)/3600000)+' | '+detailOf(e))}</button>`).join('')
       +(x.later&&x.later.length?`<div class="hint" style="margin-top:6px">${esc(x.later.length+' cost'+(x.later.length>1?'s':'')+' ('+money.format(x.later.reduce((t,[,m])=>t+(+m.amount||0),0))+') waiting for a later invoice week')}</div>`:'')
@@ -2503,7 +2566,7 @@ function renderJobs0(){
       +(x.inv===''?`<button type="button" class="btn pk-btn" data-jcopyinv="1">Copy hours for invoice</button>`:'')
       +(x.inv===''?`<form class="jinv" data-jinv="1"><input class="input" name="n" placeholder="Invoice number, e.g. INV-0358" autocomplete="off" required><button class="btn primary" type="submit">Save</button></form><div class="hint">Puts this invoice number on all the hours and materials above.</div>`:'')
       +'</div>';}
-    return h+'</div>';}).join('')+'</div>');
+    return h+'</div>';}).join('')+'</div>'+xJobCard(jClient,groups));
   const allF=groups.reduce((t,x)=>t+(x.inv&&x.inv!=='~paid'?invFilesOf(jClient,x.inv).length:0),0);
   L.push('<details class="more"><summary>More actions</summary><div class="section"><button class="btn" id="j-copy">Copy job summary</button>'+(allF&&downloads?`<button class="btn" id="j-saveall">Save all invoice PDFs (${allF})</button>`:'')+'</div></details>');
   out.innerHTML=L.join('');
@@ -2543,6 +2606,7 @@ function invJobs(inv,exceptCid){const k=invKey(inv),out=new Set();if(!k)return [
   Object.values(state.materials).forEach(m=>{if(m&&m.xeroInvoice&&invKey(m.xeroInvoice)===k&&(m.clientId||'')!==(exceptCid||''))out.add(m.clientId||'');});
   Object.values(state.invfiles).forEach(f=>{if(f&&!f.role&&f.invoice&&invKey(f.invoice)===k&&(f.clientId||'')!==(exceptCid||''))out.add(f.clientId||'');});
   Object.entries((state.meta.xeropacks||{}).map||{}).forEach(([n,p])=>{if(p&&p.cid&&invKey(n)===k&&p.cid!==exceptCid)out.add(p.cid);});
+  {const o=xData()&&xIndex().byNo[k];if(o&&o.cid&&o.cid!==(exceptCid||''))out.add(o.cid);}
   return [...out].map(c=>state.clients[c]?state.clients[c].name:(c?'a removed job':'hours with no job'));}
 function invOnJob(inv,cid){const k=invKey(inv);return jobGroups(cid).some(x=>x.inv&&x.inv!=='~paid'&&invKey(x.inv)===k);}
 function invUsedMsg(n,others){return n+' is already used on '+others.join(', ')+'. Each invoice number can only be on one job. Check the number in Xero and type the right one.';}
@@ -2851,7 +2915,7 @@ $('#est-out').addEventListener('input',ev=>{const t=ev.target;if(!estDraft)retur
 /* ---------- tabs ---------- */
 let view='clock';
 function show(v){if(typeof tabY==='object')tabY[view]=window.scrollY;view=v;const nv=v==='clients'?'jobs':v;document.querySelectorAll('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===nv));
-  ['clock','materials','jobs','clients','est'].forEach(x=>$('#v-'+x).hidden=x!==v);render();window.scrollTo(0,0);}
+  ['clock','materials','jobs','clients','est','gst'].forEach(x=>$('#v-'+x).hidden=x!==v);render();window.scrollTo(0,0);}
 document.querySelectorAll('nav.tabs button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.v)));
 $('#j-manage').addEventListener('click',()=>show('clients'));
 /* swipe left/right on the page = next/previous bottom tab, iPhone style: the page follows the finger 1:1 with the next/previous tab sliding in
@@ -2866,7 +2930,7 @@ var swBusy=false,swPending=false,tabY={};
   const selected=()=>!!(window.getSelection&&String(window.getSelection()));
   const T=x=>'translate3d('+x+'px,0,0)';
   const clear=el=>{if(!el)return;const s=el.style;s.transform=s.transition=s.willChange=s.position=s.top=s.left=s.width='';};
-  const pre={clock:()=>{},jobs:()=>renderJobs(),materials:()=>renderMaterials(),est:()=>renderEst()};
+  const pre={clock:()=>{},jobs:()=>renderJobs(),materials:()=>renderMaterials(),est:()=>renderEst(),gst:()=>renderGst()};
   function begin(s){const i=ORDER.indexOf(view==='clients'?'jobs':view);s.cv=$('#v-'+view);s.W=window.innerWidth;s.y0=window.scrollY;
     s.prev=i>0?ORDER[i-1]:null;s.next=i>=0&&i<ORDER.length-1?ORDER[i+1]:null;s.nb=null;s.nk=null;s.done={};s.px=0;
     s.r=s.cv.getBoundingClientRect();s.top=s.r.top+window.scrollY;s.docH=document.documentElement.scrollHeight;s.cvH=s.cv.offsetHeight;
@@ -2880,7 +2944,7 @@ var swBusy=false,swPending=false,tabY={};
     s.px=x;s.cv.style.transform=T(x);if(s.nb)s.nb.style.transform=T(x+(s.nk===s.next?W:-W));}
   function finish(s,go){if(s.fin)return;s.fin=1;clearTimeout(s.tm);
     if(go&&s.nb){tabY[view]=s.y0;view=s.nk;const nv=view;document.querySelectorAll('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===nv));
-      ['clock','materials','jobs','clients','est'].forEach(x=>{const el=$('#v-'+x);if(el!==s.nb)el.hidden=true;});clear(s.cv);clear(s.nb);s.nb.hidden=false;window.scrollTo(0,s.ty);}
+      ['clock','materials','jobs','clients','est','gst'].forEach(x=>{const el=$('#v-'+x);if(el!==s.nb)el.hidden=true;});clear(s.cv);clear(s.nb);s.nb.hidden=false;window.scrollTo(0,s.ty);}
     else{clear(s.cv);if(s.nb){s.nb.hidden=true;clear(s.nb);}}
     document.documentElement.classList.remove('tr-sw');swBusy=false;st=null;if(swPending){swPending=false;render();}}
   function settle(s,go){st=s;if(!s.nb)go=false;const W=s.W,tx=go?(s.nk===s.next?-W:W):0,rem=Math.abs(tx-s.px);
@@ -2945,8 +3009,9 @@ document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.clos
   jClient=cid;try{localStorage.setItem(LS+'.jobClient',cid);}catch(e){}try{openInv.add(cid+'|');}catch(e){}show('jobs');
   requestAnimationFrame(()=>{const t=document.querySelector('[data-jtog="'+CSS.escape(cid+'|')+'"]');if(t){const y=t.getBoundingClientRect().top+window.scrollY-12;window.scrollTo(0,Math.max(0,y));}else window.scrollTo(0,0);});});
 window.__trToInvoice=()=>toInvoiceList().map(x=>Object.assign({},x,{age:ageTxt(x.first)}));
-/* ---------- Tax set-aside: GST (two-monthly, payments basis, by the paid date) + income tax (rate in settings, default 25% of the invoice excl GST; tax year ends 30 April).
-   Uses each invoice's own GST and subtotal from jobGroups() (no new maths). Only PAID invoices count in totals; unpaid ones are shown as expected only. Dates are NZ dates. ---------- */
+/* ---------- Tax set-aside + GST tab. GST: two-monthly periods (Feb–Mar, Apr–May, Jun–Jul, Aug–Sep, Oct–Nov, Dec–Jan), counted by the PAID date
+   (payments basis); income tax year ends 30 April. Sales come from Xero (xero-invoices.json, read only) once it has been read, otherwise from this
+   app's own invoices. Purchases GST = 3/23 (GST rate / (1 + rate)) of each material amount. Unpaid invoices never count in totals. NZ dates. ---------- */
 const NZF=(()=>{try{return new Intl.DateTimeFormat('en-NZ',{timeZone:'Pacific/Auckland',year:'numeric',month:'numeric',day:'numeric'});}catch(e){return null;}})();
 function nzYMD(t){const d=new Date(t);if(NZF){try{const o={};NZF.formatToParts(d).forEach(p=>{o[p.type]=+p.value;});if(o.year&&o.month&&o.day)return {y:o.year,m:o.month-1,d:o.day};}catch(e){}}
   return {y:d.getFullYear(),m:d.getMonth(),d:d.getDate()};}
@@ -2961,47 +3026,164 @@ function gstPeriod(t){const {y,m}=nzYMD(t);let eM,eY=y;if(m===11){eM=0;eY=y+1;}e
 function taxYear(t){const {y,m}=nzYMD(t);const e=m>=4?y+1:y;return {end:e,label:'1 May '+(e-1)+' – 30 Apr '+e,short:'year to 30 Apr '+e};}
 function taxRate(){const t=state.meta.tax;const r=t&&t.rate!==''&&t.rate!=null?+t.rate:NaN;return isFinite(r)&&r>=0&&r<=100?r:25;}
 const pct=r=>(Math.round(r*100)/100)+'%';
-function taxOf(x,now){const paid=x.st==='paid',when=paid?(x.paidAt||x.last):(now||Date.now()),rate=taxRate();
-  const gst=r2(x.gst),inc=r2(x.sub*rate/100);return {paid,when,rate,gst,inc,tot:r2(gst+inc),per:gstPeriod(when),ty:taxYear(when)};}
-function taxInvoices(now){const out=[];Object.keys(state.clients).forEach(cid=>{jobGroups(cid).forEach(x=>{if(x.inv==='')return;out.push({cid,inv:x.inv,x,t:taxOf(x,now)});});});return out;}
-function taxSummary(now){now=now||Date.now();const L=taxInvoices(now),cur=gstPeriod(now),ty=taxYear(now),P={};
-  const S={cur,ty,rate:taxRate(),gst:0,inc:0,tot:0,n:0,expGst:0,expInc:0,expN:0,tyInc:0,tyGst:0,prev:[],any:L.length>0};
-  L.forEach(({t})=>{if(!t.paid){if(t.per.key===cur.key){S.expGst+=t.gst;S.expInc+=t.inc;S.expN++;}return;}
-    const p=P[t.per.key]||(P[t.per.key]={per:t.per,gst:0,inc:0,tot:0,n:0});p.gst+=t.gst;p.inc+=t.inc;p.tot+=t.tot;p.n++;
-    if(t.ty.end===ty.end){S.tyInc+=t.inc;S.tyGst+=t.gst;}});
-  const c=P[cur.key];if(c){S.gst=c.gst;S.inc=c.inc;S.tot=c.tot;S.n=c.n;}
-  S.prev=Object.values(P).filter(p=>p.per.key<cur.key).sort((a,b)=>b.per.key-a.per.key).map(p=>Object.assign(p,{gst:r2(p.gst),inc:r2(p.inc),tot:r2(p.tot)}));
-  ['gst','inc','tot','expGst','expInc','tyInc','tyGst'].forEach(k=>S[k]=r2(S[k]));return S;}
-window.__trTax={gstPeriod,taxYear,taxRate,taxOf,taxSummary,invoices:now=>taxInvoices(now).map(o=>({cid:o.cid,inv:o.inv,st:o.x.st,sub:o.x.sub,gstInv:o.x.gst,tot:o.x.tot,paidAt:o.x.paidAt,gst:o.t.gst,inc:o.t.inc,set:o.t.tot,paid:o.t.paid,period:o.t.per.label,due:o.t.per.due,taxYear:o.t.ty.label}))};
-/* the set-aside lines under an invoice on the Client/Jobs page */
-function taxBlock(x){if(x.inv==='')return '';const t=taxOf(x);const exp=!t.paid;
+
+/* ----- Xero data (read only copy of xero-invoices.json, kept on this phone for offline) ----- */
+const XK=LS+'.xero';let XD=null,xErr='',xBusy=false,xIdx=null;try{XD=JSON.parse(localStorage.getItem(XK)||'null');}catch(e){XD=null;}
+const xeroOk=d=>!!(d&&typeof d==='object'&&Array.isArray(d.invoices));
+function xData(){return XD&&xeroOk(XD.d)?XD.d:null;}
+window.__trXeroIn=(d,meta)=>{if(!xeroOk(d)){xErr='bad_file';render();return false;}XD={d,got:Date.now(),fileTime:(meta&&meta.fileTime)||''};xErr='';xIdx=null;
+  try{localStorage.setItem(XK,JSON.stringify(XD));}catch(e){}render();return true;};
+window.__trXeroErr=c=>{xErr=c||'error';render();};
+const ymdT=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return m?Date.UTC(+m[1],+m[2]-1,+m[3]):NaN;};  /* a Xero date (NZ calendar day) -> a moment inside that NZ day */
+const ymdS=s=>{const t=ymdT(s);if(!isFinite(t))return '';const o=nzYMD(t);return o.d+' '+MON[o.m];};
+const XAB={street:'st',road:'rd',avenue:'ave',crescent:'cres',drive:'dr',place:'pl',terrace:'tce',lane:'ln',grove:'gr',highway:'hwy',parade:'pde',square:'sq',court:'ct',close:'cl',way:'wy'};
+/* job address matching: case, spaces and punctuation don't matter, Street/St, Road/Rd... count the same, and "12 Kowhai Lane, Karori" matches the job "12 Kowhai Lane" */
+function xNorm(s){return String(s||'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(Boolean).map(w=>XAB[w]||w).join(' ');}
+function xIndex(){if(xIdx)return xIdx;const d=xData(),I={list:[],byNo:{},byCid:{},unmatched:[]};xIdx=I;if(!d)return I;
+  const cl=Object.entries(state.clients).map(([cid,c])=>({cid,k:xNorm(c&&c.name)})).filter(c=>c.k),exact={};cl.forEach(c=>{(exact[c.k]=exact[c.k]||[]).push(c.cid);});
+  const noCid={},scan=(v,cid)=>{if(v&&cid&&state.clients[cid]){const k=invKey(v);if(!noCid[k])noCid[k]=cid;}};
+  Object.values(state.entries).forEach(e=>e&&scan(e.xeroInvoice,e.clientId));Object.values(state.materials).forEach(m=>m&&scan(m.xeroInvoice,m.clientId));
+  const byRef=r=>{const k=xNorm(r);if(!k)return null;if(exact[k])return exact[k].length===1?exact[k][0]:null;
+    const c=cl.filter(c=>k.startsWith(c.k+' ')||c.k.startsWith(k+' ')).sort((a,b)=>b.k.length-a.k.length);
+    return c.length&&(c.length===1||c[0].k.length>c[1].k.length)?c[0].cid:null;};
+  d.invoices.forEach(v=>{if(!v||!v.number)return;const st=String(v.status||'').toUpperCase();if(st!=='PAID'&&st!=='AUTHORISED')return; /* drafts / voided don't count */
+    const o={no:String(v.number),key:invKey(v.number),ref:String(v.reference||''),contact:String(v.contact||''),paid:st==='PAID',paidDate:v.paidDate||'',invoiceDate:v.invoiceDate||'',dueDate:v.dueDate||'',
+      net:r2(+v.net||0),gst:r2(+v.gst||0),total:r2(+v.total||0),amountDue:r2(+v.amountDue||0)};
+    o.cid=noCid[o.key]||byRef(o.ref)||null;o.by=noCid[o.key]?'number':o.cid?'reference':'';
+    I.list.push(o);I.byNo[o.key]=o;if(o.cid)(I.byCid[o.cid]=I.byCid[o.cid]||[]).push(o);else I.unmatched.push(o);});
+  return I;}
+function xStatus(o){return o.paid?'Paid'+(o.paidDate?' '+ymdS(o.paidDate):''):'Not paid'+(o.dueDate?' · due '+ymdS(o.dueDate):'');}
+/* "Xero data from Wed 28 Oct, 6:31 am" (NZ time); amber when older than 7 days */
+function xStamp(now){const d=xData();if(!d)return null;const t=Date.parse(d.exportedAt||'');now=now||Date.now();
+  if(!isFinite(t))return {text:'Xero data: date not known',old:true};
+  const o={timeZone:'Pacific/Auckland'},dt=new Date(t);
+  const day=dt.toLocaleDateString('en-NZ',Object.assign({weekday:'short',day:'numeric',month:'short'},o)).replace(/,/g,'');
+  const tm=dt.toLocaleTimeString('en-NZ',Object.assign({hour:'numeric',minute:'2-digit',hour12:true},o)).replace(/\s?([ap])\.?m\.?/i,' $1m').toLowerCase();
+  const old=now-t>7*86400000;return {text:'Xero data from '+day+', '+tm+(old?' · over a week old':''),old};}
+function xStampHtml(){const s=xStamp();return s?`<div class="xstamp${s.old?' old':''}">${esc(s.text)}</div>`:'';}
+/* rates from the Xero file (gstSettings) when there, the app's own setting / 15% otherwise */
+function gstRateX(){const g=(xData()||{}).gstSettings||{},r=g.gstRate==null||g.gstRate===''?NaN:+g.gstRate;return isFinite(r)&&r>0&&r<1?r:0.15;}
+function setAside(){const g=(xData()||{}).gstSettings||{},v=g.incomeTaxSetAsidePct==null||g.incomeTaxSetAsidePct===''?NaN:+g.incomeTaxSetAsidePct;
+  return isFinite(v)&&v>=0&&v<=100?{rate:v,src:'xero'}:{rate:taxRate(),src:'app'};}
+/* every sale (paid by its paid date, unpaid as "not paid yet") and every purchase, the one calculation used by the GST tab, the Clock card and the invoice lines */
+function taxSales(now){now=now||Date.now();const out=[];
+  if(xData())xIndex().list.forEach(o=>{const pt=ymdT(o.paidDate||o.invoiceDate);out.push({src:'xero',no:o.no,cid:o.cid,paid:o.paid,t:o.paid&&isFinite(pt)?pt:now,gst:o.gst,net:o.net,total:o.total,o});});
+  else Object.keys(state.clients).forEach(cid=>jobGroups(cid).forEach(x=>{if(x.inv==='')return;const paid=x.st==='paid';
+    out.push({src:'app',no:x.inv,cid,paid,t:paid?(x.paidAt||x.last):now,gst:r2(x.gst),net:r2(x.sub),total:r2(x.tot),x});}));
+  return out;}
+function gstCalc(now){now=now||Date.now();const rate=gstRateX(),sa=setAside(),cur=gstPeriod(now),ty=taxYear(now),sales=taxSales(now);
+  const P={},TY={},blank=()=>({sGst:0,sNet:0,pGst:0,n:0,m:0});
+  const per=t=>{const p=gstPeriod(t);return P[p.key]||(P[p.key]=Object.assign({per:p},blank()));};
+  const tyo=t=>{const y=taxYear(t);return TY[y.end]||(TY[y.end]=Object.assign({ty:y},blank()));};
+  const exp=[];
+  sales.forEach(s=>{if(!s.paid){exp.push(s);return;}[per(s.t),tyo(s.t)].forEach(p=>{p.sGst+=s.gst;p.sNet+=s.net;p.n++;});});
+  const purch=[];Object.values(state.materials).forEach(m=>{const a=+(m&&m.amount)||0;if(!a||!m.date)return;const g=r2(a*rate/(1+rate));purch.push({t:m.date,g});[per(m.date),tyo(m.date)].forEach(p=>{p.pGst+=g;p.m++;});});
+  const fin=p=>{p.sGst=r2(p.sGst);p.sNet=r2(p.sNet);p.pGst=r2(p.pGst);p.toPay=r2(p.sGst-p.pGst);p.inc=r2(p.sNet*sa.rate/100);p.tot=r2(p.toPay+p.inc);return p;};
+  const c=fin(P[cur.key]||Object.assign({per:cur},blank()));
+  const prev=Object.values(P).filter(p=>p.per.key<cur.key).sort((a,b)=>b.per.key-a.per.key).map(fin);
+  const tys=Object.values(TY).filter(y=>y.ty.end<=ty.end).sort((a,b)=>b.ty.end-a.ty.end).map(fin);
+  const thisTY=tys.find(y=>y.ty.end===ty.end)||fin(Object.assign({ty},blank())),lastTY=tys.find(y=>y.ty.end===ty.end-1)||null;
+  const E={n:exp.length,gst:0,net:0,total:0,list:exp};exp.forEach(s=>{E.gst+=s.gst;E.net+=s.net;E.total+=s.total;});E.gst=r2(E.gst);E.net=r2(E.net);E.total=r2(E.total);E.inc=r2(E.net*sa.rate/100);
+  /* GST to pay for any date range (paid sales and purchases dated in it), used next to the Xero profit figures */
+  const gstIn=(a,b)=>{const A=ymdT(a),B=ymdT(b);if(!isFinite(A)||!isFinite(B))return null;let g=0;const inR=t=>{const o=nzYMD(t),u=Date.UTC(o.y,o.m,o.d);return u>=A&&u<=B;};
+    sales.forEach(s=>{if(s.paid&&inR(s.t))g+=s.gst;});purch.forEach(p=>{if(inR(p.t))g-=p.g;});return r2(g);};
+  return {now,cur:c,prev,exp:E,ty,thisTY,lastTY,tys,rate:sa.rate,rateSrc:sa.src,gstRate:rate,src:xData()?'xero':'app',any:sales.length>0,gstIn};}
+/* the set-aside lines under an invoice on the Client/Jobs page (same numbers as the GST tab) */
+function taxBlock(x){if(x.inv==='')return '';const sa=setAside(),X=xData();let paid,gst,net,t;
+  if(X){const o=x.inv!=='~paid'&&xIndex().byNo[invKey(x.inv)];
+    if(!o)return `<div class="txb tx-exp"><div class="jt">Tax set-aside</div><div class="ln tx-p">Not in the Xero data, so not counted on the GST tab.</div></div>`;
+    paid=o.paid;gst=o.gst;net=o.net;const pt=ymdT(o.paidDate||o.invoiceDate);t=paid&&isFinite(pt)?pt:Date.now();}
+  else{paid=x.st==='paid';gst=r2(x.gst);net=r2(x.sub);t=paid?(x.paidAt||x.last):Date.now();}
+  const inc=r2(net*sa.rate/100),tot=r2(gst+inc),per=gstPeriod(t),ty=taxYear(t),exp=!paid;
   return `<div class="txb${exp?' tx-exp':''}"><div class="jt">${exp?'Tax set-aside, expected (not paid yet)':'Tax set-aside'}</div>`
-    +`<div class="ln">GST | ${esc(money.format(t.gst))}</div><div class="ln">Income tax ${esc(pct(t.rate))} of ${esc(money.format(x.sub))} | ${esc(money.format(t.inc))}</div>`
-    +`<div class="ln"><b>${exp?'Would set aside':'Set aside'} | ${esc(money.format(t.tot))}</b></div>`
-    +`<div class="ln tx-p">${exp?'GST period if paid now':'GST period'}: ${esc(t.per.label)} (due ${esc(t.per.due)})</div>`
-    +`<div class="ln tx-p">Income tax year: ${esc(t.ty.label)}</div></div>`;}
-let txOpen=false;try{txOpen=localStorage.getItem(LS+'.txOpen')==='1';}catch(e){}
-function renderTax(){const el=$('#tx-card');if(!el)return;const S=taxSummary();
+    +`<div class="ln">GST | ${esc(money.format(gst))}</div><div class="ln">Income tax ${esc(pct(sa.rate))} of ${esc(money.format(net))} | ${esc(money.format(inc))}</div>`
+    +`<div class="ln"><b>${exp?'Would set aside':'Set aside'} | ${esc(money.format(tot))}</b></div>`
+    +`<div class="ln tx-p">${exp?'GST period if paid now':'GST period'}: ${esc(per.label)} (due ${esc(per.due)})</div>`
+    +`<div class="ln tx-p">Income tax year: ${esc(ty.label)}</div></div>`;}
+/* Clock: one line with this period's total to put aside; tap opens the GST tab */
+function renderTax(){const el=$('#tx-card');if(!el)return;const S=gstCalc();
   if(!S.any){el.hidden=true;el.innerHTML='';return;}
-  el.hidden=false;el.className='owed jm tx'+(txOpen?' open':'');
+  el.hidden=false;el.className='owed jm tx';
+  el.innerHTML=`<button type="button" class="ow-h tx-h" data-txgo><span class="tx-l">Tax set-aside · ${esc(S.cur.per.label)}</span><span class="tx-t">${esc(money.format(S.cur.tot))}<span class="tx-go" aria-hidden="true"></span></span></button>`
+    +`<div class="tx-s tx-one">${esc('GST to pay '+money.format(S.cur.toPay)+' · income tax '+money.format(S.cur.inc)+' ('+pct(S.rate)+')')}</div>`;}
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-txgo]');if(!b)return;show('gst');});
+/* ----- GST tab ----- */
+const DASH='—';
+function pnlVal(o,k,kind){const v=o&&o[k];if(v==null||v===''||!isFinite(+v))return DASH;return kind==='pct'?pct(+v):money.format(+v);}
+function renderGst(){const out=$('#gst-out');if(!out)return;const S=gstCalc(),X=xData(),D=window.__trDrive,on=!!(D&&D.connected&&D.connected());
   const row=(n,v,cls)=>`<div class="ow-r${cls?' '+cls:''}"><span class="ow-n">${esc(n)}</span><span class="ow-v plain">${esc(v)}</span></div>`;
-  let h=`<button type="button" class="ow-h tx-h" data-txtog aria-expanded="${txOpen}"><span class="tx-l">Tax set-aside · ${esc(S.cur.label)}</span><span class="tx-t">${esc(money.format(S.tot))}<span class="ti-c" aria-hidden="true"></span></span></button>`;
-  if(txOpen){h+='<div class="tx-rows">'+row('GST to set aside',money.format(S.gst))+row('Income tax ('+pct(S.rate)+')',money.format(S.inc))+row('Total to set aside',money.format(S.tot),'big sep')
-    +`<div class="tx-s">${esc((S.n?'From '+S.n+' paid invoice'+(S.n>1?'s':''):'Nothing paid yet')+' in '+S.cur.from+' – '+S.cur.to+'. GST return and payment due '+S.cur.due+'.')}</div>`
-    +(S.expN?`<div class="tx-s tx-exp">${esc('Not paid yet, not counted: '+S.expN+' invoice'+(S.expN>1?'s':'')+' · GST '+money.format(S.expGst)+' · income tax '+money.format(S.expInc))}</div>`:'')
-    +row('Income tax so far, '+S.ty.short,money.format(S.tyInc),'sep')
-    +(S.prev.length?'<div class="tx-j">Previous GST periods</div>'+foldRest(S.prev.map(p=>`<div class="tx-pr">${row(p.per.label,money.format(p.tot))}<div class="tx-s">${esc('GST '+money.format(p.gst)+' · income tax '+money.format(p.inc)+' · due '+p.per.due)}</div></div>`),3,'period'):'')
-    +`<button type="button" class="btn link tx-rate" data-txrate>Income tax rate: ${esc(pct(S.rate))} · Change</button></div>`;}
-  el.innerHTML=h;}
-document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-txtog]');if(!b)return;txOpen=!txOpen;try{localStorage.setItem(LS+'.txOpen',txOpen?'1':'0');}catch(e){}renderTax();});
+  const L=[];
+  /* where the numbers come from */
+  {let h=xStampHtml();
+    if(!X)h+=`<div class="xstamp">${esc(on?'No Xero data on this phone yet. Using this app\'s own invoices until it is read.':'Using this app\'s own invoices. Connect Google Drive (Client/Jobs → Manage → Backup) to read the Xero data.')}</div>`;
+    if(xErr)h+=`<div class="xstamp old">${esc(xErr==='not_found'?'The Xero file isn\'t in "Timetracker shared data" yet. Save it from the Claude app first.':xErr==='server_unavailable'?'Couldn\'t reach Google Drive. Showing the last copy on this phone.':xErr==='bad_file'?'The Xero file couldn\'t be read. Showing the last copy on this phone.':xErr==='server_not_connected'?'Google Drive isn\'t connected.':'Couldn\'t read the Xero data just now.')}</div>`;
+    if(on)h+=`<button type="button" class="btn link xref" data-xref ${xBusy?'disabled':''}>${xBusy?'Reading Xero data…':'Refresh Xero data'}</button>`;
+    L.push(`<div class="gst-src">${h}</div>`);}
+  /* this period */
+  const c=S.cur,neg=c.toPay<0;
+  L.push(`<div class="owed jm gst-c"><div class="ow-h">GST period ${esc(c.per.label)} · now</div>`
+    +row('GST on sales',money.format(c.sGst))+row('GST on purchases (3/23 of '+c.m+' material'+(c.m===1?'':'s')+')','− '+money.format(c.pGst))
+    +row(neg?'GST refund':'GST to pay',money.format(neg?-c.toPay:c.toPay),'sep big')
+    +row('Income tax set-aside ('+pct(S.rate)+')',money.format(c.inc))
+    +row('Total to put aside',money.format(c.tot),'sep big')
+    +`<div class="tx-s">${esc(c.per.from+' – '+c.per.to+' · '+(c.n?c.n+' paid invoice'+(c.n>1?'s':'')+', '+money.format(c.sNet)+' excl GST':'nothing paid yet')+' · GST return and payment due '+c.per.due)}</div></div>`);
+  /* not paid yet */
+  if(S.exp.n)L.push(`<div class="owed jm tx-exp"><div class="ow-h">Not paid yet, not counted</div>`
+    +foldRest(S.exp.list.map(s=>{const nm=s.cid&&state.clients[s.cid]?state.clients[s.cid].name:(s.o&&(s.o.ref||s.o.contact))||'';
+      return `<div class="gst-i">${row(s.no+(nm?' · '+nm:''),money.format(s.total))}${s.o&&s.o.dueDate?`<div class="tx-s">${esc('due '+ymdS(s.o.dueDate))}</div>`:''}</div>`;}),3,'invoice')
+    +`<div class="tx-s">${esc('If paid now: GST '+money.format(S.exp.gst)+' · income tax '+money.format(S.exp.inc))}</div></div>`);
+  /* tax year subtotal */
+  {const y=S.thisTY,ly=S.lastTY;
+    L.push(`<div class="owed jm"><div class="ow-h">Tax year ${esc(y.ty.label)} so far</div>`
+      +row('GST on sales',money.format(y.sGst))+row('GST on purchases','− '+money.format(y.pGst))+row('GST to pay',money.format(y.toPay),'sep')
+      +row('Income tax set-aside',money.format(y.inc))+row('Total to put aside',money.format(y.tot),'sep big')
+      +(ly?row('Last tax year (to 30 Apr '+ly.ty.end+')',money.format(ly.tot),'sep')+`<div class="tx-s">${esc('GST to pay '+money.format(ly.toPay)+' · income tax set-aside '+money.format(ly.inc))}</div>`:'')+'</div>');}
+  /* earlier periods */
+  if(S.prev.length)L.push(`<div class="owed jm"><div class="ow-h">Earlier GST periods</div>`
+    +foldRest(S.prev.map(p=>`<div class="gst-i">${row(p.per.label,money.format(p.tot))}<div class="tx-s">${esc('GST to pay '+money.format(p.toPay)+' ('+money.format(p.sGst)+' − '+money.format(p.pGst)+') · income tax '+money.format(p.inc)+' · due '+p.per.due)}</div></div>`),4,'period')+'</div>');
+  /* profit and tax, straight from the Xero file (never worked out here) */
+  if(X){const PL=X.profitAndLoss&&typeof X.profitAndLoss==='object'?X.profitAndLoss:{};
+    const part=(k,title,g)=>{const o=PL[k]&&typeof PL[k]==='object'?PL[k]:null;const span=o&&o.from&&o.to?ymdS(o.from)+' '+String(o.from).slice(0,4)+' – '+ymdS(o.to)+' '+String(o.to).slice(0,4):'';
+      return `<div class="gst-p"><div class="gst-pt">${esc(title)}${span?` <span class="tx-s">${esc(span)}</span>`:''}</div>`
+        +row('Sales (excl GST)',pnlVal(o,'sales'))+row('Profit',pnlVal(o,'netProfit'),'big')+row('Income tax (estimate)',pnlVal(o,'estIncomeTax'))+row('ACC levy (estimate)',pnlVal(o,'estAccLevy'))
+        +row('Income tax + ACC',pnlVal(o,'estTaxTotal'))+row('That is, of sales',pnlVal(o,'taxPctOfSales','pct'))
+        +row('GST (sales − purchases)',g==null?DASH:money.format(g))+'</div>';};
+    const gOf=k=>{const o=PL[k];return o&&o.from&&o.to?S.gstIn(o.from,o.to):null;};
+    L.push(`<div class="owed jm gst-pl"><div class="ow-h">What you make (from Xero)</div>`+part('last12Months','Last 12 months',gOf('last12Months'))+part('thisTaxYearToDate','This tax year so far',gOf('thisTaxYearToDate'))+part('lastTaxYear','Last tax year',gOf('lastTaxYear'))
+      +`<div class="tx-s">Profit, income tax and ACC are Xero's own figures from the Claude app. GST is worked out here from the Xero invoices and your materials.</div></div>`);
+    const R=X.taxRules&&typeof X.taxRules==='object'?X.taxRules:null,G=X.gstSettings&&typeof X.gstSettings==='object'?X.gstSettings:null;
+    const bands=R&&Array.isArray(R.incomeTaxBands)?R.incomeTaxBands.filter(b=>b&&isFinite(+b.rate)).map(b=>pct(+b.rate*100)+(b.upTo==null?' above':' to '+money.format(+b.upTo))).join(' · '):'';
+    const acc=R&&R.accEarnersLevy&&isFinite(+R.accEarnersLevy.rate)?pct(+R.accEarnersLevy.rate*100)+(isFinite(+R.accEarnersLevy.maxEarnings)&&R.accEarnersLevy.maxEarnings!=null?' up to '+money.format(+R.accEarnersLevy.maxEarnings):''):'';
+    L.push(`<div class="owed jm gst-r"><div class="ow-h">Tax rules${R&&R.year?' '+esc(String(R.year)):''}</div>`
+      +row('Income tax bands',bands||DASH,'pr')+row('ACC earners levy',acc||DASH,'pr')+row('GST rate',G&&isFinite(+G.gstRate)&&G.gstRate!=null?pct(+G.gstRate*100):DASH)
+      +row('GST due dates',G&&G.dueDates?String(G.dueDates):DASH,'pr')+row('Income tax set-aside',G&&G.incomeTaxSetAsidePct!=null&&isFinite(+G.incomeTaxSetAsidePct)?pct(+G.incomeTaxSetAsidePct):DASH)
+      +(R&&R.note?`<div class="tx-s">${esc(String(R.note))}</div>`:'')+'</div>');}
+  /* Xero invoices that don't match a job here */
+  {const U=xIndex().unmatched;if(U.length)L.push(`<div class="owed jm"><div class="ow-h">Xero invoices not matched to a job (${U.length})</div>`
+    +foldRest(U.slice().sort((a,b)=>String(b.invoiceDate).localeCompare(String(a.invoiceDate))).map(o=>`<div class="gst-i">${row(o.no+' · '+(o.ref||o.contact||'no reference'),money.format(o.total))}<div class="tx-s">${esc((o.invoiceDate?ymdS(o.invoiceDate)+' '+String(o.invoiceDate).slice(0,4)+' · ':'')+xStatus(o))}</div></div>`),3,'invoice')
+    +`<div class="tx-s">Matched by the Xero reference (the job address). These still count in the GST numbers above.</div></div>`);}
+  L.push(`<button type="button" class="btn link tx-rate" data-txrate>${esc(S.rateSrc==='xero'?'Income tax set-aside: '+pct(S.rate)+' from the Xero data · your own rate '+pct(taxRate())+' is used when it has none · Change':'Income tax set-aside rate: '+pct(S.rate)+' · Change')}</button>`);
+  out.innerHTML=L.join('');}
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-xref]');if(!b||xBusy)return;const D=window.__trDrive;if(!D||!D.readXero)return;
+  xBusy=true;render();D.readXero().then(d=>{xBusy=false;render();toast(d?'Xero data updated':'Xero data checked');},e=>{xBusy=false;render();toast(e&&e.code==='not_found'?'No Xero file in the shared folder yet':'Couldn\'t read the Xero data just now');});});
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-txrate]');if(!b)return;
-  openSheet(`<h3>Income tax rate</h3><p class="hint">The part of each paid invoice (excl GST) to put aside for income tax. Saved with your data and backups.</p>
+  openSheet(`<h3>Income tax rate</h3><p class="hint">The part of each paid invoice (excl GST) to put aside for income tax. Saved with your data and backups.${xData()&&setAside().src==='xero'?' The Xero data has its own rate ('+esc(pct(setAside().rate))+'), which is used while it is there.':''}</p>
     <div class="field"><label for="tx-r">Rate (%)</label><input id="tx-r" class="input" type="number" inputmode="decimal" step="0.5" min="0" max="100" value="${esc(String(taxRate()))}"></div>
     <div class="btns"><button class="btn primary" id="tx-save">Save</button><button class="btn" id="tx-x">Cancel</button></div>`);
   $('#tx-x').addEventListener('click',closeSheet);
   $('#tx-save').addEventListener('click',()=>{const v=parseFloat(String($('#tx-r').value).replace(',','.'));if(!isFinite(v)||v<0||v>100){toast('Enter a rate from 0 to 100');return;}
     closeSheet();put('meta','tax',{rate:Math.round(v*100)/100,at:Date.now()});toast('Income tax rate '+pct(v));});});
-function render(){if(swBusy){swPending=true;return;}renderClock();renderToInvoice();renderTax();if(view==='clients'){renderClients();renderBackup();}if(view==='materials')renderMaterials();if(view==='jobs')renderJobs();if(view==='est')renderEst();}
+/* Client/Jobs: the Xero status of an invoice, and Xero invoices for this job that this app has no hours for */
+function xInvLine(x){if(!xData()||!x.inv||x.inv==='~paid')return '';const o=xIndex().byNo[invKey(x.inv)];
+  return o?`<span class="wk-x ${o.paid?'pd':'du'}">${esc('Xero: '+xStatus(o))}</span>`:`<span class="wk-x">Not in Xero data</span>`;}
+function xJobCard(cid,groups){if(!xData())return '';const have=new Set(groups.filter(x=>x.inv&&x.inv!=='~paid').map(x=>invKey(x.inv)));
+  const L=(xIndex().byCid[cid]||[]).filter(o=>!have.has(o.key)).sort((a,b)=>String(b.invoiceDate).localeCompare(String(a.invoiceDate)));
+  const row=(n,v,cls)=>`<div class="ow-r${cls?' '+cls:''}"><span class="ow-n">${esc(n)}</span><span class="ow-v plain">${esc(v)}</span></div>`;
+  return xStampHtml()+(L.length?`<div class="owed jm xo"><div class="ow-h">Also in Xero for this job</div>`+foldRest(L.map(o=>`<div class="gst-i">${row(o.no+(o.invoiceDate?' · '+ymdS(o.invoiceDate)+' '+String(o.invoiceDate).slice(0,4):''),money.format(o.total),o.paid?'pd':'du')}<div class="tx-s">${esc(xStatus(o))}</div></div>`),3,'invoice')+'</div>':'');}
+window.__trTax={gstPeriod,taxYear,taxRate,setAside,gstRateX,gstCalc:now=>{const S=gstCalc(now);delete S.gstIn;S.exp=Object.assign({},S.exp,{list:S.exp.list.map(s=>s.no)});return S;},gstIn:(a,b,now)=>gstCalc(now).gstIn(a,b),
+  xIndex:()=>{const I=xIndex();return {list:I.list.map(o=>({no:o.no,cid:o.cid,by:o.by,paid:o.paid})),unmatched:I.unmatched.map(o=>o.no)};},xNorm,xStamp,nextInvNo:()=>nextInvNo(),ymdPeriod:d=>{const p=gstPeriod(ymdT(d));return p.label+' | due '+p.due;},ymdTaxYear:d=>taxYear(ymdT(d)).label,invJobs:(n,c)=>invJobs(n,c),
+  sales:now=>taxSales(now).map(s=>({src:s.src,no:s.no,cid:s.cid,paid:s.paid,t:s.t,gst:s.gst,net:s.net}))};
+function render(){xIdx=null;if(swBusy){swPending=true;return;}renderClock();renderToInvoice();renderTax();if(view==='clients'){renderClients();renderBackup();}if(view==='materials')renderMaterials();if(view==='jobs')renderJobs();if(view==='est')renderEst();if(view==='gst')renderGst();}
 let jobsTick=0;
 setInterval(()=>{tick();
   if(view==='jobs'&&running()&&++jobsTick%15===0&&!swBusy&&!(pickAt&&Date.now()-pickAt<180000)){const out=$('#j-out'),ae=document.activeElement;
