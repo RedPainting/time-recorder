@@ -1300,7 +1300,7 @@ function renderClock(){
     else{Object.values(state.entries).forEach(e=>{if(e.start<first)first=weekOf(e.start);});Object.values(state.materials).forEach(m=>{if(m.date<first)first=weekOf(m.date);});}
     const ws=[];for(let w=now;w>=first;){ws.push(w);const d=new Date(w);d.setDate(d.getDate()-7);w=d.getTime();}
     const all=entriesIn(weekOf(ws[ws.length-1]),now+7*86400000+3600000);
-    L.push(`<div class="h wk-tot rng">${esc(cRange==='4w'?'Last 4 weeks':'All time')} | ${esc(hrs(all.reduce((t,[,e])=>t+dur(e),0)/3600000))}</div>`);L.push(gstDiv(labourOf(all),'wkg'));
+    L.push(`<div class="wkblk rngblk"><div class="h wk-tot rng">${esc(cRange==='4w'?'Last 4 weeks':'All time')} | ${esc(hrs(all.reduce((t,[,e])=>t+dur(e),0)/3600000))}</div>`);L.push(gstDiv(labourOf(all),'wkg'));L.push('</div>');
     ws.forEach(w=>{const we=new Date(w);we.setDate(we.getDate()+7);if(!entriesIn(w,we.getTime()).length&&!matsIn(w,we.getTime()).length)return;L.push('<div class="wkblk">');weekBlock(w);L.push('</div>');});}
   $('#today-list').innerHTML=L.join('');
   tick();
