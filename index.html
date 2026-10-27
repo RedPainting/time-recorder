@@ -609,6 +609,19 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
 /* Week lists (Clock hours + Materials): no outer frame, the Week card sits straight on the page */
 #today-list,#m-out{background:none!important;border:0!important;border-radius:0!important;padding:0!important;box-shadow:none!important}
 #today-list>.wkblk:first-child,#m-out>.wkblk:first-child{margin-top:0}
+/* To invoice card, like the Claude version: amber frame, amber title + white total, tap the title to open; teal addresses with "since" dates; a row opens that job */
+#ti-card.owed.ti{border:1px solid rgba(var(--warn-rgb),.75);background:linear-gradient(rgba(var(--warn-rgb),.06),rgba(var(--warn-rgb),.06)),var(--surface);border-radius:14px;padding:0 12px!important;gap:0}
+#ti-card .ti-h{display:flex;justify-content:space-between;align-items:center;gap:8px;width:auto;margin:0 -12px;padding:0 12px;min-height:48px;background:none;border:0;font:inherit;font-size:15px;letter-spacing:0;text-transform:none;color:var(--warn);font-weight:600;text-align:left;cursor:pointer}
+#ti-card.open .ti-h{border-bottom:1px solid var(--line)}
+#ti-card .ti-t{color:var(--ink)!important;font-weight:700;font-size:16px;display:inline-flex;align-items:center;gap:10px}
+#ti-card .ti-c{width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg) translateY(-2px);transition:transform .2s}
+#ti-card.open .ti-c{transform:rotate(-135deg) translateY(-1px)}
+#ti-card .ti-rows{display:flex;flex-direction:column}
+#ti-card .ti-r{min-height:56px;padding:8px 0!important;display:flex;align-items:center}
+#ti-card .ti-n{color:var(--accent);font-weight:600;font-size:16px}
+#ti-card .ti-s{color:var(--muted);font-size:13px}
+#ti-card .ti-v{color:var(--muted);font-weight:500;font-size:14px}
+#ti-card .ti-r:active .ti-n{opacity:.6}
 </style>
 
 <main>
@@ -2837,20 +2850,23 @@ function toInvoiceList(){const out=[];
     const later=x.later||[];if(!x.ents.length&&!x.mats.length)return;
     out.push({cid,name:state.clients[cid].name,tot:x.tot,h:x.ms/3600000,n:x.ents.length,m:x.mats.length,first:x.first,later:later.length});});
   return out.sort((a,b)=>a.first-b.first||b.tot-a.tot);}
+function sinceTxt(t){const d=new Date(t);return 'since '+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()]+' '+d.getDate()+' '+MON[d.getMonth()];}
+let tiOpen=false;try{tiOpen=localStorage.getItem(LS+'.tiOpen')==='1';}catch(e){}
 function ageTxt(t){const d=Math.floor((sod(Date.now())-sod(t))/86400000);return d<=0?'today':d===1?'1 day':d+' days';}
 function renderToInvoice(){const el=$('#ti-card');if(!el)return;const L=toInvoiceList();
   const tab=document.querySelector('nav.tabs button[data-v="jobs"]');
   if(tab){let b=tab.querySelector('.ti-badge');if(L.length){if(!b){b=document.createElement('span');b.className='ti-badge';tab.appendChild(b);}b.textContent=L.length>99?'99+':L.length;tab.setAttribute('aria-label','Client/Jobs, '+L.length+' to invoice');}
     else{if(b)b.remove();tab.removeAttribute('aria-label');}}
   if(!Object.keys(state.clients).length){el.hidden=true;el.innerHTML='';return;}
+  if(!L.length){el.hidden=true;el.className='owed ti';el.innerHTML='';return;}
   el.hidden=false;
-  if(!L.length){el.className='owed none ti';el.innerHTML='<span class="ti-ok">All invoiced</span>';return;}
   const sum=r2(L.reduce((t,x)=>t+x.tot,0));
   const rows=L.map(x=>{const d=Math.floor((sod(Date.now())-sod(x.first))/86400000);
-    const bits=[];if(x.h)bits.push(hrs(Math.round(x.h*100)/100));else if(x.m)bits.push(x.m+' cost'+(x.m>1?'s':''));bits.push(ageTxt(x.first));
-    return `<button type="button" class="ow-r du ti-r" data-toinv="${esc(x.cid)}"><span class="ow-n"><span class="ti-n">${esc(x.name)}</span><span class="ti-s${d>=14?' old':''}">${esc(bits.join(' · '))}</span></span><span class="ow-v">${esc(money.format(x.tot))}</span></button>`;});
-  el.className='owed jm ti';
-  el.innerHTML=`<div class="ow-h ti-h"><span>To invoice · ${L.length} job${L.length>1?'s':''}</span>${L.length>1?`<span class="ti-t">${esc(money.format(sum))}</span>`:''}</div>`+foldRest(rows,3,'job');}
+    const bits=[];if(x.h)bits.push(hrs(Math.round(x.h*100)/100));else if(x.m)bits.push(x.m+' cost'+(x.m>1?'s':''));bits.push(sinceTxt(x.first));
+    return `<button type="button" class="ow-r du ti-r" data-toinv="${esc(x.cid)}"><span class="ow-n"><span class="ti-n">${esc(x.name)}</span><span class="ti-s">${esc(bits.join(' · '))}</span></span><span class="ow-v ti-v">${esc(money.format(x.tot))}</span></button>`;});
+  el.className='owed jm ti'+(tiOpen?' open':'');
+  el.innerHTML=`<button type="button" class="ow-h ti-h" data-titog aria-expanded="${tiOpen}"><span class="ti-l">To invoice: ${L.length} job${L.length>1?'s':''}</span><span class="ti-t">${esc(money.format(sum))}<span class="ti-c" aria-hidden="true"></span></span></button>`+(tiOpen?`<div class="ti-rows">${rows.join('')}</div>`:'');}
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-titog]');if(!b)return;tiOpen=!tiOpen;try{localStorage.setItem(LS+'.tiOpen',tiOpen?'1':'0');}catch(e){}renderToInvoice();});
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-toinv]');if(!b)return;const cid=b.dataset.toinv;if(!state.clients[cid])return;
   jClient=cid;try{localStorage.setItem(LS+'.jobClient',cid);}catch(e){}try{openInv.add(cid+'|');}catch(e){}show('jobs');
   requestAnimationFrame(()=>{const t=document.querySelector('[data-jtog="'+CSS.escape(cid+'|')+'"]');if(t){const y=t.getBoundingClientRect().top+window.scrollY-12;window.scrollTo(0,Math.max(0,y));}else window.scrollTo(0,0);});});
