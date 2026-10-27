@@ -233,7 +233,14 @@ nav.tabs svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1
 body{background:var(--glow) no-repeat,var(--bg);background-color:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:10px}
 ::selection{background:rgba(var(--accent-rgb),.35)}
-#sync{color:var(--warn);display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:var(--surface);border:1px solid rgba(var(--warn-rgb),.45)}
+#sync{color:var(--warn);display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:var(--surface);border:1px solid rgba(var(--warn-rgb),.45);cursor:pointer;-webkit-tap-highlight-color:transparent}
+#sync[hidden]{display:none}
+#sync.ok{color:var(--muted);border-color:var(--line)}
+#save-warn{margin:8px 12px;padding:10px 12px;border-radius:12px;background:rgba(var(--warn-rgb),.16);border:1px solid rgba(var(--warn-rgb),.6);color:var(--ink);font-size:14px;line-height:1.35}
+#save-warn[hidden]{display:none}
+/* need Claude (not in this app): hidden */
+#m-scan,#m-paste,#mo-items,#x-items,#ms-read,[data-jread],#es-ai-go,#es-look,.es-ph,#es-ai-msg{display:none!important}
+.mbtns{grid-template-columns:1fr}
 h2{font-family:var(--f-body);font-size:12px;font-weight:600;letter-spacing:.14em}
 /* elevated cards */
 .clock,.list,.rl,.ts,.tot,.owed,.wks .wk{background:linear-gradient(180deg,var(--surface-hi),var(--surface));border:1px solid var(--line);box-shadow:var(--shadow)}
@@ -970,6 +977,32 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   function toFile(s,extra){return Object.assign({app:'TimeRecorderClaude',version:1,exportedAt:new Date().toISOString(),clients:s.clients,entries:s.entries,materials:s.materials,invoiceFiles:s.invfiles,estimates:s.estimates,meta:s.meta},extra||{});}
   function fromFile(d){return {clients:d.clients||{},entries:d.entries||{},materials:d.materials||{},meta:d.meta||{},invfiles:d.invoiceFiles||d.invfiles||{},estimates:d.estimates||{}};}
   function dirty(){var sy=lsJ('synced');return !sy||sy.hash!==hashOf(readLocal());}
+  /* putting two copies together (this phone + Google Drive): every record is kept by its id (nothing is dropped);
+     when both copies have the same record and they differ, the one with the newest 'updated' wins, otherwise the newer copy */
+  var KINDS=['clients','entries','materials','invfiles','estimates'];
+  function countOf(s){var n=0;KINDS.forEach(function(k){n+=Object.keys(s[k]||{}).length;});return n;}
+  function sameState(x,y){return KINDS.concat(['meta']).every(function(k){var A=x[k]||{},B=y[k]||{},ka=Object.keys(A);
+    return ka.length===Object.keys(B).length&&ka.every(function(id){return (id in B)&&JSON.stringify(A[id])===JSON.stringify(B[id]);});});}
+  function nm(t){return String(t||'').toLowerCase().replace(/\s+/g,' ').trim();}
+  function mergeStates(a,b,preferB){ /* a = Google Drive copy, b = this phone */
+    b=JSON.parse(JSON.stringify(b));
+    /* the same job typed again on this phone (e.g. after the app was re-added): use the Drive job, not a second one */
+    var byName={},remap={};Object.keys(a.clients||{}).forEach(function(id){var n=nm(a.clients[id]&&a.clients[id].name);if(n&&!byName[n])byName[n]=id;});
+    Object.keys(b.clients||{}).forEach(function(id){if(a.clients&&a.clients[id])return;var n=nm(b.clients[id]&&b.clients[id].name),to=n&&byName[n];if(to){remap[id]=to;delete b.clients[id];}});
+    if(Object.keys(remap).length)['entries','materials','invfiles'].forEach(function(k){Object.keys(b[k]||{}).forEach(function(id){var r=b[k][id];if(r&&remap[r.clientId])r.clientId=remap[r.clientId];});});
+    var m={};
+    KINDS.concat(['meta']).forEach(function(k){var A=a[k]||{},B=b[k]||{},o={};
+      Object.keys(A).forEach(function(id){o[id]=A[id];});
+      Object.keys(B).forEach(function(id){if(!(id in A)){o[id]=B[id];return;}
+        var x=A[id],y=B[id];if(JSON.stringify(x)===JSON.stringify(y))return;
+        if(k==='meta'&&id==='xeropacks'&&x&&y&&x.map&&y.map){o[id]=Object.assign({},x,y,{map:preferB?Object.assign({},x.map,y.map):Object.assign({},y.map,x.map)});return;}
+        var ux=+(x&&x.updated)||0,uy=+(y&&y.updated)||0;
+        o[id]=ux!==uy?(uy>ux?y:x):(preferB?y:x);});
+      m[k]=o;});
+    return m;}
+  /* write a merged copy into this phone's storage; false when the phone has no room */
+  function applyLocal(st){applying=true;try{localStorage.setItem(LS,JSON.stringify(st));}catch(e){applying=false;window.__trStorageFull&&window.__trStorageFull();return false;}applying=false;emit(true);return true;}
+  function mergeMsg(nd,np){window.__trMsg&&window.__trMsg('Google Drive','This phone and Google Drive both had records, so they were put together: '+nd+' from Google Drive and '+np+' from this phone. Nothing was removed. A copy of each was saved in TimeRecorderBot → Backups first.');}
   /* notice every change the app saves on this phone */
   try{var sp=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){sp.call(this,k,v);
     if(k===LS&&!applying&&this===window.localStorage){try{sp.call(this,K+'changedAt',String(Date.now()));}catch(e){}changed();}};}catch(e){}
@@ -980,11 +1013,11 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
       Object.keys(s[p[1]]).forEach(function(id){var o=Object.assign({},s[p[1]][id],{kind:p[0]});docs.push({id:id,data:function(){return o;}});});});
     applying=true;try{handler({empty:!docs.length,docs:docs,metadata:{hasPendingWrites:!!pending}});}catch(e){console.warn('sync view',e);}finally{applying=false;}
     pendingShown=!!pending;ui();}
-  function applyRemote(d){var s=fromFile(d);applying=true;try{localStorage.setItem(LS,JSON.stringify(s));}catch(e){}finally{applying=false;}
+  function applyRemote(d){var s=fromFile(d);applying=true;try{localStorage.setItem(LS,JSON.stringify(s));}catch(e){applying=false;window.__trStorageFull&&window.__trStorageFull();throw err('storage_full','phone storage full');}finally{applying=false;}
     lsSet('synced',JSON.stringify({fileId:lsJ('synced')&&lsJ('synced').fileId,savedAt:String(d.savedAt||''),hash:hashOf(s)}));emit(false);}
   function stamp(t){var d=new Date(t),p=function(n){return String(n).padStart(2,'0');};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+'-'+p(d.getMinutes());}
   /* never lose data: before one version replaces the other, the other is saved as a backup you can restore */
-  function safety(s,label){try{localStorage.setItem(K+'safety',JSON.stringify(toFile(s,{label:label})));}catch(e){}
+  function safety(s,label){try{localStorage.setItem(K+'safety',JSON.stringify(toFile(s,{label:label})));}catch(e){lsSet('safety',null);}
     return rootFolder().then(function(r){return folder('Backups',r.id);}).then(function(b){
       return tools.create_file({title:'TimeRecorderBot backup '+stamp(Date.now())+' ('+label+').json',parentId:b.id,textContent:JSON.stringify(toFile(s),null,1),contentMimeType:'application/json'});});}
   function stateFile(){return rootFolder().then(function(r){return folder('App',r.id);}).then(function(a){
@@ -1019,24 +1052,36 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
     if(!coll||!connected())return Promise.resolve();
     if(syncing){again=true;return Promise.resolve();}
     if(navigator.onLine===false){emitIf();return Promise.resolve();}
-    syncing=true;again=false;
+    syncing=true;again=false;ui();
     var s,h,sy=lsJ('synced')||{};
     return getToken().then(function(){return rootFolder();}).then(function(){return relink();}).then(function(){s=readLocal();h=hashOf(s);return stateFile();}).then(function(f){
       var localDirty=sy.hash!==h;
       if(!f){if(isEmpty(s)&&!sy.fileId){lsSet('synced',JSON.stringify({fileId:null,savedAt:'',hash:h}));return null;}return push(null,s,h);}
-      /* first sync in this TimeRecorderBot folder: what is on this phone wins; a data file found there is kept as a backup first */
-      if(lsGet('adopted')!==rootId&&!isEmpty(s))return download(f.id).then(function(d){var rs=fromFile(d);if(hashOf(rs)===h){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:String((f.appProperties||{}).savedAt||''),hash:h}));return;}
-        return (isEmpty(rs)?Promise.resolve():safety(rs,'found in folder')).then(function(){return push(f.id,s,h);});});
+      /* first sync in this TimeRecorderBot folder (e.g. the app was removed and added again): the Drive copy is never
+         replaced by a smaller phone copy. Phone has nothing new → load from Drive. Drive has nothing new → send the phone copy
+         (Drive copy kept in Backups first). Both have their own records → put together by record id (both kept in Backups first). */
+      if(lsGet('adopted')!==rootId&&!isEmpty(s))return download(f.id).then(function(d){var rs=fromFile(d),rAt0=String((f.appProperties||{}).savedAt||'');
+        if(hashOf(rs)===h){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:rAt0,hash:h}));return;}
+        if(isEmpty(rs))return push(f.id,s,h);
+        var mg=mergeStates(rs,s,(+lsGet('changedAt')||0)>(+rAt0||0));
+        if(sameState(mg,rs)){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:rAt0,hash:sy.hash}));applyRemote(d);return;}
+        if(sameState(mg,s))return safety(rs,'Drive copy before update').then(function(){return push(f.id,s,h);});
+        return safety(rs,'Drive copy before merge').then(function(){return safety(s,'this phone before merge');}).then(function(){
+          if(!applyLocal(mg))throw err('storage_full','phone storage full');var mh=hashOf(readLocal());return push(f.id,readLocal(),mh);})
+          .then(function(){mergeMsg(countOf(rs),countOf(mg)-countOf(rs));});});
       var rAt=String((f.appProperties||{}).savedAt||''),remoteChanged=rAt!==String(sy.savedAt||'')||f.id!==sy.fileId;
       if(!remoteChanged)return localDirty?push(f.id,s,h):null;
       return download(f.id).then(function(d){var rs=fromFile(d);
         if(hashOf(rs)===h){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:rAt,hash:h}));return;}
         if(isEmpty(s)||!localDirty){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:rAt,hash:sy.hash}));applyRemote(d);return;}
         if(isEmpty(rs))return push(f.id,s,h);
-        /* both changed: the newest wins, the other is kept as a backup */
-        var localAt=+lsGet('changedAt')||0;
-        if(localAt>=(+rAt||0))return safety(rs,'other device').then(function(){return push(f.id,s,h);});
-        return safety(s,'this phone').then(function(){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:rAt,hash:sy.hash}));applyRemote(d);});});
+        /* both changed: put together by record id (nothing dropped); when the same record differs the newest copy wins.
+           The copy that changes is kept in Backups first. */
+        var localAt=+lsGet('changedAt')||0,mg=mergeStates(rs,s,localAt>=(+rAt||0));
+        if(sameState(mg,s))return safety(rs,'other device').then(function(){return push(f.id,s,h);});
+        if(sameState(mg,rs))return safety(s,'this phone').then(function(){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:rAt,hash:sy.hash}));applyRemote(d);});
+        return safety(rs,'other device').then(function(){return safety(s,'this phone');}).then(function(){
+          if(!applyLocal(mg))throw err('storage_full','phone storage full');return push(f.id,readLocal(),hashOf(readLocal()));});});
     }).then(function(){syncing=false;lastErr='';lastOk=Date.now();lsSet('lastok',String(lastOk));if(rootId)lsSet('adopted',rootId);
       if(again||dirty()){again=false;schedule(1500);emitIf();}else emit(false);afterSync();},
     function(e){syncing=false;lastErr=(e&&e.code)||'error';console.warn('Drive sync waiting:',lastErr,e&&e.message||'');emitIf();ui();
@@ -1067,8 +1112,24 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
       .catch(function(e){setBusy(false);ui();var c=e&&e.code;
         if(c!=='declined'&&window.__trMsg)window.__trMsg('Google Drive',c==='server_unavailable'?'Google didn\'t answer. Check your connection and try again.':'Couldn\'t connect to Google Drive. Tap Connect Google Drive to try again.');});}
   var busy=false;function setBusy(v){busy=v;ui();}
-  function ago(t){var d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
-  function ui(){var b=document.getElementById('gd-connect'),n=document.getElementById('gd-note');if(!b||!n)return;
+  /* NZ date and time, e.g. "today 5:31 pm" or "Tue 27 Oct, 5:31 pm" */
+  function ago(t){var o={timeZone:'Pacific/Auckland'},d=new Date(t);
+    var tm=d.toLocaleTimeString('en-NZ',Object.assign({hour:'numeric',minute:'2-digit',hour12:true},o)).replace(/\s?([ap])\.?m\.?/i,' $1m').toLowerCase();
+    var dk=function(x){return x.toLocaleDateString('en-NZ',Object.assign({year:'numeric',month:'numeric',day:'numeric'},o));};
+    if(dk(d)===dk(new Date()))return 'today '+tm;if(dk(d)===dk(new Date(Date.now()-86400000)))return 'yesterday '+tm;
+    return d.toLocaleDateString('en-NZ',Object.assign({weekday:'short',day:'numeric',month:'short'},o)).replace(/,/g,'')+', '+tm;}
+  /* the pill at the top: says plainly when to tap, otherwise when it was last saved to Google Drive */
+  function pill(){var p=document.getElementById('sync');if(!p||!READY)return;var on=connected(),t,ok=false,last=lastOk?'Last synced '+ago(lastOk):'';
+    if(!on)t='Only on this phone · Tap to back up';
+    else if(navigator.onLine===false)t='Offline · saved on this phone'+(last?' · '+last:'');
+    else if(lastErr==='storage_full')t='Phone storage full · Tap to back up';
+    else if(need||!tokenOk()){if(dirty()||!lastOk)t='Not backed up yet · Tap to back up';else{t=last;ok=true;}}
+    else if(syncing||(dirty()&&!lastErr))t='Saving to Google Drive…';
+    else if(lastErr)t='Not backed up yet · Tap to try again';
+    else{t=last||'Saved to Google Drive';ok=true;}
+    p.textContent=t;p.hidden=false;p.classList.toggle('ok',ok);p.setAttribute('role','button');}
+  setInterval(function(){if(document.visibilityState!=='hidden')pill();},60000);
+  function ui(){pill();var b=document.getElementById('gd-connect'),n=document.getElementById('gd-note');if(!b||!n)return;
     var on=connected();
     b.hidden=on;b.disabled=busy;b.textContent=busy?'Connecting to Google Drive…':'Connect Google Drive';
     n.textContent=!READY?'Google Drive isn\'t set up yet in this copy of the app (no Google client ID), so everything is only saved on this phone.'
@@ -1080,7 +1141,8 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
        once you have said OK before), then the button carries on as normal */
     if(connected()&&(!tokenOk()||need)&&!asking&&e.target.closest&&e.target.closest('#bk-go,#rs-go,#sd-go,#ap-go,#sync,[data-jpack],#pk-go,[data-fid],#rs-do,[data-view],[data-view-noted],#x-save')){
       var bt=e.target.closest('button');if(bt&&bt.disabled)return;
-      requestToken(false).then(function(){need=false;ui();sync();},function(){});}},true);
+      requestToken(false).then(function(){need=false;ui();sync();},function(){});}
+    else if(e.target.closest&&e.target.closest('#sync')){if(!connected()){window.__trOpenBackup&&window.__trOpenBackup();}else if(tokenOk()&&!need){lastErr='';ui();schedule(0);}}},true);
   window.addEventListener('online',function(){ui();schedule(1000);});
   window.addEventListener('offline',ui);
   document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){ui();schedule(1500);}});
@@ -1108,7 +1170,17 @@ const shortFmt=new Intl.DateTimeFormat('en-NZ',{day:'numeric',month:'short'});
 
 /* ---------- storage ---------- */
 function loadLocal(){try{const d=JSON.parse(localStorage.getItem(LS)||'null');if(d){state.clients=d.clients||{};state.entries=d.entries||{};state.materials=d.materials||{};state.meta=d.meta||{};state.invfiles=d.invfiles||{};state.estimates=d.estimates||{};}}catch(e){}}
-function saveLocal(){try{localStorage.setItem(LS,JSON.stringify(state));}catch(e){}}
+/* phone storage full: free the app's own spare copies and try again; if it still fails, say so plainly (never fail silently) */
+function saveLocal(){const j=JSON.stringify(state);
+  try{localStorage.setItem(LS,j);storageOk();return true;}catch(e){}
+  try{[LS+'.beforeRestore',LS+'.beforeImport',LS+'.gd.safety'].forEach(k=>localStorage.removeItem(k));localStorage.setItem(LS,j);storageOk();return true;}catch(e){}
+  storageFull();return false;}
+let storageBad=false;
+function storageFull(){storageBad=true;let w=$('#save-warn');
+  if(!w){w=document.createElement('div');w.id='save-warn';w.setAttribute('role','alert');const top=document.querySelector('header.top');(top||document.body).insertAdjacentElement(top?'afterend':'afterbegin',w);}
+  w.innerHTML='<b>Not saved on this phone.</b> Your iPhone storage is full, so the last change could be lost if the app is closed. Tap Backup to Google Drive in Manage jobs now, then free up space (Settings → General → iPhone Storage).';w.hidden=false;}
+function storageOk(){if(!storageBad)return;storageBad=false;const w=$('#save-warn');if(w)w.hidden=true;}
+window.__trStorageFull=storageFull;
 function newId(p){return p+Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
 function clean(o){const r={};for(const k in o)r[k]=o[k]===undefined?null:o[k];return r;}
 function bucket(kind){return kind==='client'?state.clients:kind==='material'?state.materials:kind==='meta'?state.meta:kind==='invfile'?state.invfiles:kind==='estimate'?state.estimates:state.entries;}
@@ -1405,7 +1477,7 @@ function renderMaterials(){
   const d=new Date(mAnchor);d.setHours(0,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);const a=d.getTime();const e=new Date(d);e.setDate(e.getDate()+7);const b=e.getTime();
   $('#m-label').textContent=tsHead(a);
   const list=matsIn(a,b);
-  if(!list.length){$('#m-out').innerHTML='<div class="ln" style="color:var(--muted)">No material costs this week. Tap "Add material cost" to add one.</div>';return;}
+  if(!list.length){$('#m-out').innerHTML='<div class="ln" style="color:var(--muted)">No material costs this week. Tap "+ Enter manually" to add one.</div>';return;}
   const DN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const all=list.reduce((t,[,m])=>t+(+m.amount||0),0);
   const L=['<div class="wkblk">',`<div class="h wk-tot"><span>${esc('Week '+isoWeek(a)+' | '+spanTxt(a,b-86400000,true))}</span><span class="ma">${esc(money.format(all))}</span></div>`];
@@ -1689,6 +1761,8 @@ async function runPack(cid,d){
   const err=$('#pk-err'),log=$('#pk-log'),go=$('#pk-go');err.hidden=true;
   const contact=$('#pk-c').value.trim(),inv=$('#pk-n').value.trim(),dv=$('#pk-d').value,uv=$('#pk-u').value;
   if(!contact||!inv||!dv||!uv){err.textContent='Fill in the customer, invoice number and both dates.';err.hidden=false;return;}
+  {const others=invJobs(inv,cid);if(others.length){err.textContent=invUsedMsg(inv,others);err.hidden=false;return;}
+    if(invOnJob(inv,cid)){err.textContent=inv+' is already an invoice on this job. Type a new invoice number.';err.hidden=false;return;}}
   const toT=v=>{const [y,mo,dd]=v.split('-').map(Number);return new Date(y,mo-1,dd).getTime();};const o={contact,inv,date:toT(dv),due:toT(uv)};
   go.disabled=true;go.textContent='Working…';$('#pk-x').disabled=true;log.hidden=false;log.innerHTML='';
   const say=(t,cls)=>{const el=document.createElement('div');el.textContent=t;if(cls)el.className=cls;log.appendChild(el);return el;};
@@ -1796,7 +1870,13 @@ async function pruneBackups(folderId,keepStamp){
       ((sr&&sr.files)||[]).forEach(f=>{const t=(f&&f.title)||'';if(f&&f.id&&/^(Time Recorder|TimeRecorderClaude|TimeRecorderBot) backup \d{4}-\d\d-\d\d \d\d-\d\d\.(json|txt|html)$/.test(t)&&t.indexOf(keepStamp)<0&&old.indexOf(f.id)<0)old.push(f.id);});
       tok=(sr&&sr.nextPageToken)||null;pages++;}while(tok&&pages<10);
     let n=0;for(const id of old){try{await mcp.callTool(GD,'trash_file',{fileId:id});n++;}catch(e){}}
+    n+=await pruneSafety(folderId);
     return n;}catch(e){return 0;}}
+/* safety copies the app makes by itself ("… (before restore).json", "… (other device).json" …): only the newest 10 are kept */
+const SAFETY_RE=/^(Time Recorder|TimeRecorderClaude|TimeRecorderBot) backup \d{4}-\d\d-\d\d \d\d-\d\d \((before restore|found in folder|other device|this phone|this phone before merge|Drive copy before merge|Drive copy before update)\)\.json$/;
+async function pruneSafety(folderId){try{const all=(await gdList(folderId)).filter(f=>SAFETY_RE.test(f.title||''));
+    all.sort((x,y)=>String(y.createdTime||'').localeCompare(String(x.createdTime||'')));let n=0;
+    for(const f of all.slice(10)){try{await mcp.callTool(GD,'trash_file',{fileId:f.id});n++;}catch(e){}}return n;}catch(e){return 0;}}
 function blobToB64(b){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(b);});}
 function allWeeksText(){
   const ws=new Set();Object.values(state.entries).forEach(e=>ws.add(weekOf(e.start)));Object.values(state.materials).forEach(m=>ws.add(weekOf(m.date)));
@@ -1818,7 +1898,7 @@ async function runBackup(auto){
     step('Finding backup folder…');
     const folder=await backupsFolder();const stamp=bkStamp(Date.now());
     step('Saving hours and materials…');
-    const data={app:'TimeRecorderClaude',version:1,exportedAt:new Date().toISOString(),clients:state.clients,entries:state.entries,materials:state.materials,invoiceFiles:state.invfiles,estimates:state.estimates};
+    const data={app:'TimeRecorderClaude',version:1,exportedAt:new Date().toISOString(),clients:state.clients,entries:state.entries,materials:state.materials,invoiceFiles:state.invfiles,estimates:state.estimates,meta:state.meta};
     await mcp.callTool(GD,'create_file',{title:'TimeRecorderBot backup '+stamp+'.json',parentId:folder.id,textContent:JSON.stringify(data,null,1),contentMimeType:'application/json',disableConversionToGoogleType:true});
     await mcp.callTool(GD,'create_file',{title:'TimeRecorderBot backup '+stamp+'.txt',parentId:folder.id,textContent:allWeeksText(),contentMimeType:'text/plain',disableConversionToGoogleType:true});
     step('Saving the app itself…');
@@ -1985,16 +2065,30 @@ async function openRestore(){
   try{
     const folder=await findBackupFolder();
     if(!folder){msgSheet('Restore','No "TimeRecorderBot" folder found in your Google Drive yet. Make a backup first.');return;}
-    const sr=payloadOf(await mcp.callTool(GD,'search_files',{query:"parentId = '"+folder.id+"' and mimeType = 'application/json'",excludeContentSnippets:true,pageSize:50},{cache:false}));
-    const files=(sr&&sr.files||[]).filter(f=>/backup/i.test(f.title||'')).sort((x,y)=>String(y.createdTime||'').localeCompare(String(x.createdTime||'')));
+    const files=[];let tok=null,pages=0;
+    do{const sr=payloadOf(await mcp.callTool(GD,'search_files',Object.assign({query:"parentId = '"+folder.id+"' and mimeType = 'application/json'",excludeContentSnippets:true,pageSize:100},tok?{pageToken:tok}:{}),{cache:false}));
+      files.push(...((sr&&sr.files)||[]).filter(f=>f&&f.id&&/backup/i.test(f.title||'')&&!files.some(x=>x.id===f.id)));tok=(sr&&sr.nextPageToken)||null;}while(tok&&++pages<30);
+    files.sort((x,y)=>String(y.createdTime||'').localeCompare(String(x.createdTime||''))||String(y.title||'').localeCompare(String(x.title||'')));
     if(!files.length){msgSheet('Restore','No backups found in your Google Drive yet. Make a backup first.');return;}
-    openSheet(`<h3>Restore</h3><p class="hint">Choose the backup to go back to. Newest first.</p>
-      <div class="plist">${files.map(f=>`<button type="button" data-fid="${esc(f.id)}">${esc((f.title||'Backup').replace(/^(Time Recorder|TimeRecorderClaude|TimeRecorderBot) backup /,'').replace(/\.json$/,''))}${/before restore/i.test(f.title||'')?'':''}</button>`).join('')}</div>
+    const PAGE=20;let shown=0;
+    const label=f=>(f.title||'Backup').replace(/^(Time Recorder|TimeRecorderClaude|TimeRecorderBot) backup /,'').replace(/\.json$/,'');
+    openSheet(`<h3>Restore</h3><p class="hint">Choose the backup to go back to. Newest first (${files.length} backups).</p>
+      <div class="plist" id="rs-list"></div><button class="btn" id="rs-more" hidden></button>
       <button class="btn" id="rs-cancel">Cancel</button>`);
+    const more=()=>{const next=files.slice(shown,shown+PAGE);shown+=next.length;
+      $('#rs-list').insertAdjacentHTML('beforeend',next.map(f=>`<button type="button" data-fid="${esc(f.id)}">${esc(label(f))}</button>`).join(''));
+      const m=$('#rs-more');m.hidden=shown>=files.length;m.textContent='Show older backups ('+(files.length-shown)+' more)';};
+    more();$('#rs-more').addEventListener('click',more);
     $('#rs-cancel').addEventListener('click',closeSheet);
-    document.querySelectorAll('[data-fid]').forEach(b=>b.addEventListener('click',()=>previewRestore(b.dataset.fid,b.textContent)));
+    $('#rs-list').addEventListener('click',ev=>{const b=ev.target.closest('[data-fid]');if(b)previewRestore(b.dataset.fid,b.textContent);});
   }catch(e){msgSheet('Restore',mcpMsg(e,'Couldn\'t load your backups. Try again.'));}
 }
+function applyBackup(data){
+  state.clients=data.clients||{};state.entries=data.entries||{};state.materials=data.materials||{};
+  if(data.estimates)state.estimates=data.estimates;if(data.invoiceFiles||data.invfiles)state.invfiles=data.invoiceFiles||data.invfiles;
+  if(data.meta&&typeof data.meta==='object'){const keep={};['backup','appcopy'].forEach(k=>{if(state.meta[k])keep[k]=state.meta[k];});state.meta=Object.assign({},state.meta,data.meta,keep);}
+  if(!saveLocal())throw {code:'storage_full'};if(typeof scheduleAuto==='function')scheduleAuto();
+  if(coll)coll.doc('restore').set({kind:'meta'}).catch(()=>{});}
 async function previewRestore(fid,label){
   openSheet(`<h3>Restore</h3><p class="hint">Opening ${esc(label)}…</p>`);
   let data;
@@ -2023,16 +2117,14 @@ async function previewRestore(fid,label){
     try{
       btn.textContent='Saving current data first…';
       const folder=await backupsFolder();
-      const cur={app:'TimeRecorderClaude',version:1,exportedAt:new Date().toISOString(),clients:state.clients,entries:state.entries,materials:state.materials,estimates:state.estimates};
+      const cur={app:'TimeRecorderClaude',version:1,exportedAt:new Date().toISOString(),clients:state.clients,entries:state.entries,materials:state.materials,invoiceFiles:state.invfiles,estimates:state.estimates,meta:state.meta};
       await mcp.callTool(GD,'create_file',{title:'TimeRecorderBot backup '+bkStamp(Date.now())+' (before restore).json',parentId:folder.id,textContent:JSON.stringify(cur),contentMimeType:'application/json',disableConversionToGoogleType:true});
     }catch(e){bkBusy=false;msgSheet('Restore',mcpMsg(e,'Couldn\'t save a safety backup first, so nothing was changed. Try again.'));return;}
     btn.textContent='Restoring…';
     try{
-      const want={client:data.clients||{},entry:data.entries||{},material:data.materials||{}};if(data.estimates)want.estimate=data.estimates;if(data.invoiceFiles)want.invfile=data.invoiceFiles;
-      for(const kind of Object.keys(want)){const curB=bucket(kind);
-        for(const id of Object.keys(curB))if(!(id in want[kind]))remove(kind,id);
-        for(const [id,o] of Object.entries(want[kind]))put(kind,id,o);}
-      bkBusy=false;closeSheet();toast('Backup restored');render();
+      /* all at once (one save, one redraw, one sync) instead of one record at a time */
+      applyBackup(data);
+      bkBusy=false;closeSheet();toast('Backup restored');render();renderBackup();
     }catch(e){bkBusy=false;msgSheet('Restore','Restore stopped partway. Your safety backup "(before restore)" is in Google Drive — restore that to go back.');}
   });
 }
@@ -2080,7 +2172,7 @@ function editEntry(id,e){
     if(!dv||!sv){err.textContent='Fill in a date and start time.';err.hidden=false;return;}
     const [y,mo,d]=dv.split('-').map(Number),[sh,sm]=sv.split(':').map(Number);
     let start=new Date(y,mo-1,d,sh,sm).getTime();let end=null;
-    if(ev){const [eh,em]=ev.split(':').map(Number);end=new Date(y,mo-1,d,eh,em).getTime();if(end<=start)end+=86400000;}
+    if(ev){const [eh,em]=ev.split(':').map(Number);end=new Date(y,mo-1,d,eh,em).getTime();if(end<=start)end=new Date(y,mo-1,d+1,eh,em).getTime();} /* next day by the calendar, so a shift over a daylight-saving change gets its real hours */
     else if(!isRun){err.textContent='Fill in an end time.';err.hidden=false;return;}
     start=r30(start);if(end){end=r30(end);if(end<=start)end=start+1800000;}
     if(!end&&running()&&running()[0]!==id){err.textContent='Another clock is already running.';err.hidden=false;return;}
@@ -2140,7 +2232,9 @@ function jobGroups(cid){const g={};const get=k=>g[k]||(g[k]={inv:k,ents:[],mats:
     if(x.inv===''&&x.ents.length){const cut=weekOf(Math.max(...x.ents.map(([,e])=>e.start)));x.later=x.mats.filter(([,m])=>effWeek(m)>cut);x.mats=x.mats.filter(([,m])=>effWeek(m)<=cut);}
     x.ms=0;x.lab=0;x.paidAt=0;let pn=0;x.ents.forEach(([,e])=>{const d=dur(e);x.ms+=d;x.lab+=d/3600000*rateOf(e);if(e.paid){pn++;x.paidAt=Math.max(x.paidAt,e.paid);}});
     x.lab=r2(x.lab);x.mat=r2(x.mats.reduce((t,[,m])=>t+(+m.amount||0),0));x.sub=r2(x.lab+x.mat);x.gst=r2(r2(x.lab*0.15)+r2(x.mat*0.15));x.tot=r2(x.sub+x.gst);
-    x.st=x.inv===''?'open':(x.ents.length&&pn===x.ents.length?'paid':pn?'part':'due');
+    if(!x.ents.length){x.mats.forEach(([,m])=>{if(m.paid){pn++;x.paidAt=Math.max(x.paidAt,m.paid);}});}
+    const nItems=x.ents.length||x.mats.length; /* hours decide the status; a materials-only invoice uses its materials */
+    x.st=x.inv===''?'open':(nItems&&pn===nItems?'paid':pn?'part':'due');
     const ts=x.ents.length?x.ents.map(([,e])=>e.start):x.mats.map(([,m])=>m.date);x.first=Math.min(...ts);x.last=Math.max(...ts);return x;})
     .sort((p,q)=>(p.inv===''?-1:0)-(q.inv===''?-1:0)||q.last-p.last);}
 function jobData(cid){const groups=jobGroups(cid);const T={ms:0,lab:0,mat:0,sub:0,gst:0,tot:0,paid:0,due:0,open:0,rates:new Set(),days:new Set(),first:Infinity,last:0,inv:0};
@@ -2239,9 +2333,24 @@ $('#j-out').addEventListener('click',ev=>{if(ev.target.closest('[data-jpack]')){
     const now=Date.now();let n=0;
     Object.entries(state.entries).forEach(([id,e])=>{if(e.clientId!==jClient||e.xeroInvoice!==inv||!e.end)return;
       if(toPaid&&!e.paid){put('entry',id,Object.assign({},e,{paid:now}));n++;}else if(!toPaid&&e.paid){const o=Object.assign({},e);delete o.paid;o.paid=null;put('entry',id,o);n++;}});
+    Object.entries(state.materials).forEach(([id,m])=>{if((m.clientId||'')!==jClient||m.xeroInvoice!==inv)return;
+      if(toPaid&&!m.paid){put('material',id,Object.assign({},m,{paid:now}));n++;}else if(!toPaid&&m.paid){put('material',id,Object.assign({},m,{paid:null}));n++;}});
     toast(inv+(toPaid?' marked as paid':' marked as unpaid'));return;}const tg=ev.target.closest('[data-jtog]');if(tg){const k=tg.dataset.jtog;openInv.has(k)?openInv.delete(k):openInv.add(k);renderJobs();return;}
   if(ev.target.closest('#j-copy')){const t=jobText();try{navigator.clipboard.writeText(t).then(()=>toast('Job summary copied'),()=>showText('Job summary','Select and copy:',t));}catch(e){showText('Job summary','Select and copy:',t);}}});
+/* one invoice number = one job: "INV-0009", "inv-9" and "INV 0009" count as the same number */
+function invKey(s){s=String(s||'').toUpperCase().replace(/[\s\-_.#\/]+/g,'');const m=/^(.*?)0*(\d+)$/.exec(s);return m?m[1]+m[2]:s;}
+function invJobs(inv,exceptCid){const k=invKey(inv),out=new Set();if(!k)return [];
+  Object.values(state.entries).forEach(e=>{if(e&&e.xeroInvoice&&invKey(e.xeroInvoice)===k&&(e.clientId||'')!==(exceptCid||''))out.add(e.clientId||'');});
+  Object.values(state.materials).forEach(m=>{if(m&&m.xeroInvoice&&invKey(m.xeroInvoice)===k&&(m.clientId||'')!==(exceptCid||''))out.add(m.clientId||'');});
+  Object.values(state.invfiles).forEach(f=>{if(f&&!f.role&&f.invoice&&invKey(f.invoice)===k&&(f.clientId||'')!==(exceptCid||''))out.add(f.clientId||'');});
+  Object.entries((state.meta.xeropacks||{}).map||{}).forEach(([n,p])=>{if(p&&p.cid&&invKey(n)===k&&p.cid!==exceptCid)out.add(p.cid);});
+  return [...out].map(c=>state.clients[c]?state.clients[c].name:(c?'a removed job':'hours with no job'));}
+function invOnJob(inv,cid){const k=invKey(inv);return jobGroups(cid).some(x=>x.inv&&x.inv!=='~paid'&&invKey(x.inv)===k);}
+function invUsedMsg(n,others){return n+' is already used on '+others.join(', ')+'. Each invoice number can only be on one job. Check the number in Xero and type the right one.';}
 $('#j-out').addEventListener('submit',ev=>{const f=ev.target.closest('[data-jinv]');if(!f)return;ev.preventDefault();const n=f.n.value.trim();if(!n)return;
+  {const others=invJobs(n,jClient);if(others.length){msgSheet('Invoice number already used',invUsedMsg(n,others));return;}
+    if(invOnJob(n,jClient)&&f.dataset.ok!==invKey(n)){f.dataset.ok=invKey(n);const h=f.nextElementSibling;
+      if(h){h.textContent=n+' is already an invoice on this job. Tap Save again to add these hours and materials to it, or type a new number.';h.style.color='var(--accent)';}return;}}
   let k=0;Object.entries(state.entries).forEach(([id,e])=>{if(e.clientId===jClient&&e.end&&!e.xeroInvoice&&!e.paid){put('entry',id,Object.assign({},e,{xeroInvoice:n}));k++;}});
   const og=jobGroups(jClient).find(x=>x.inv==='');const ok=new Set(og?og.mats.map(([id])=>id):[]);
   Object.entries(state.materials).forEach(([id,m])=>{if((m.clientId||'')===jClient&&!m.xeroInvoice&&ok.has(id)){put('material',id,Object.assign({},m,{xeroInvoice:n}));k++;}});
@@ -2636,10 +2745,7 @@ $('#lf-file').addEventListener('change',async ev=>{const f=ev.target.files&&ev.t
     try{
       try{localStorage.setItem(LS+'.beforeRestore',JSON.stringify(state));}catch(e){}
       const lf=data.localFiles||{};for(const id of Object.keys(lf)){try{await window.__trFiles.put(id,blobOfB64(lf[id].data,lf[id].type));}catch(e){}}
-      state.clients=data.clients||{};state.entries=data.entries||{};state.materials=data.materials||{};
-      if(data.estimates)state.estimates=data.estimates;if(data.invoiceFiles)state.invfiles=data.invoiceFiles;
-      if(data.meta&&typeof data.meta==='object')state.meta=Object.assign({},state.meta,data.meta);
-      saveLocal();closeSheet();toast('Backup restored');render();renderBackup();
+      applyBackup(data);closeSheet();toast('Backup restored');render();renderBackup();
     }catch(e){msgSheet('Restore','Restore stopped partway. Try again.');}
   });
 });
@@ -2684,7 +2790,9 @@ window.__trApp={hasLocalFiles:()=>Object.values(state.materials).some(m=>m&&m.fi
 if(window.__trDriveUi)window.__trDriveUi();
 /* ---------- account sync ---------- */
 let syncState='init',pendT=null;
-function showSync(t){const el=$('#sync');el.textContent=t||'';el.hidden=!t;}
+function showSync(t){if(window.__trDrive&&window.__trDrive.ready&&window.__trDriveUi){window.__trDriveUi();return;}const el=$('#sync');el.textContent=t||'';el.hidden=!t;}
+/* tap on the pill when Google Drive isn't connected: go to Manage jobs → Backup, where Connect Google Drive is */
+window.__trOpenBackup=()=>{closeSheet();show('jobs');const m=$('#j-manage');if(m)m.click();setTimeout(()=>{const b=$('#gd-connect')&&!$('#gd-connect').hidden?$('#gd-connect'):$('#bk-go');if(b)b.scrollIntoView({block:'center',behavior:'smooth'});},250);};
 setTimeout(()=>{if(syncState==='init')showSync('Only saved on this phone');},10000);
 (async()=>{
   if(!window.claude||!claude.use)return;
