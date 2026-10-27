@@ -35,6 +35,7 @@ header.top h1{font-family:var(--f-display);font-weight:700;font-size:26px;letter
 #sync{font-size:12px;color:var(--accent);font-weight:600;text-align:right;margin-left:auto}
 .view[hidden]{display:none!important}
 .view{display:flex;flex-direction:column;gap:18px}
+@supports (overflow-x:clip){html.tr-sw,html.tr-sw body{overflow-x:clip}}
 h2{font-family:var(--f-display);font-weight:600;font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0}
 .section{display:flex;flex-direction:column;gap:10px}
 .row-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
@@ -2831,21 +2832,64 @@ $('#est-out').addEventListener('input',ev=>{const t=ev.target;if(!estDraft)retur
 
 /* ---------- tabs ---------- */
 let view='clock';
-function show(v){view=v;const nv=v==='clients'?'jobs':v;document.querySelectorAll('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===nv));
+function show(v){if(typeof tabY==='object')tabY[view]=window.scrollY;view=v;const nv=v==='clients'?'jobs':v;document.querySelectorAll('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===nv));
   ['clock','materials','jobs','clients','est'].forEach(x=>$('#v-'+x).hidden=x!==v);render();window.scrollTo(0,0);}
 document.querySelectorAll('nav.tabs button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.v)));
 $('#j-manage').addEventListener('click',()=>show('clients'));
-/* swipe left/right on the page = next/previous bottom tab (same show() as the tab bar); vertical scrolling is never blocked */
-(function(){const ORDER=[...document.querySelectorAll('nav.tabs button[data-v]')].map(b=>b.dataset.v);let sw=null;
+/* swipe left/right on the page = next/previous bottom tab, iPhone style: the page follows the finger 1:1 with the next/previous tab sliding in
+   alongside, and on release it snaps over (far enough, or a quick flick) or springs back. Horizontal vs vertical is decided in the first ~10px;
+   a vertical move is left completely alone so normal scrolling is never blocked. Ends have rubber-band resistance (no wrap). Each tab keeps its own
+   scroll position for swipes. Reduced motion: no drag, instant switch on a swipe (the old rule). Transforms only (no opacity), will-change only while moving. */
+var swBusy=false,swPending=false,tabY={};
+(function(){const ORDER=[...document.querySelectorAll('nav.tabs button[data-v]')].map(b=>b.dataset.v);let sw=null,st=null;
+  const EASE='cubic-bezier(.25,.8,.25,1)',RM=window.matchMedia?matchMedia('(prefers-reduced-motion: reduce)'):{matches:false};
   const hScroll=el=>{for(;el&&el!==document.body;el=el.parentElement){if(el.scrollWidth>el.clientWidth+2){const o=getComputedStyle(el).overflowX;if(o==='auto'||o==='scroll')return true;}}return false;};
   const blocked=t=>!t||!t.closest||!!t.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"],.seg,nav.tabs,.sheet,.scrim,.viewer,.pastebox')||!!document.querySelector('#sheet-host .scrim,.scrim,.viewer')||hScroll(t);
-  document.addEventListener('touchstart',e=>{sw=null;if(e.touches.length!==1)return;const p=e.touches[0];
-    if(p.clientX<20||p.clientX>window.innerWidth-20||blocked(e.target))return;sw={x:p.clientX,y:p.clientY,t:Date.now()};},{passive:true});
-  document.addEventListener('touchmove',e=>{if(sw&&e.touches.length!==1)sw=null;},{passive:true});
-  document.addEventListener('touchcancel',()=>{sw=null;},{passive:true});
-  document.addEventListener('touchend',e=>{const s0=sw;sw=null;if(!s0||!e.changedTouches.length)return;const p=e.changedTouches[0];
+  const selected=()=>!!(window.getSelection&&String(window.getSelection()));
+  const T=x=>'translate3d('+x+'px,0,0)';
+  const clear=el=>{if(!el)return;const s=el.style;s.transform=s.transition=s.willChange=s.position=s.top=s.left=s.width='';};
+  const pre={clock:()=>{},jobs:()=>renderJobs(),materials:()=>renderMaterials(),est:()=>renderEst()};
+  function begin(s){const i=ORDER.indexOf(view==='clients'?'jobs':view);s.cv=$('#v-'+view);s.W=window.innerWidth;s.y0=window.scrollY;
+    s.prev=i>0?ORDER[i-1]:null;s.next=i>=0&&i<ORDER.length-1?ORDER[i+1]:null;s.nb=null;s.nk=null;s.done={};s.px=0;
+    s.r=s.cv.getBoundingClientRect();s.top=s.r.top+window.scrollY;s.docH=document.documentElement.scrollHeight;s.cvH=s.cv.offsetHeight;
+    swBusy=true;document.documentElement.classList.add('tr-sw');s.cv.style.willChange='transform';}
+  function neighbour(s,k){if(s.nk===k)return;if(s.nb){s.nb.hidden=true;clear(s.nb);}s.nk=k;s.nb=null;if(!k)return;
+    if(!s.done[k]){s.done[k]=1;try{pre[k]();}catch(e){}}   /* render the incoming tab once, before it is shown */
+    const el=$('#v-'+k),y=el.style;y.position='fixed';y.left=s.r.left+'px';y.width=s.r.width+'px';y.willChange='transform';y.transform=T(s.W*2);el.hidden=false;
+    const maxY=Math.max(0,s.docH-s.cvH+el.offsetHeight-window.innerHeight);s.ty=Math.min(tabY[k]||0,maxY);y.top=(s.top-s.ty)+'px';s.nb=el;}
+  function move(s,d){s.d=d;const k=d<0?s.next:d>0?s.prev:s.nk;if(d!==0)neighbour(s,k);
+    const W=s.W,x=k?d:(d<0?-1:1)*(1-1/(Math.abs(d)*0.55/W+1))*W;   /* rubber band at the first/last tab */
+    s.px=x;s.cv.style.transform=T(x);if(s.nb)s.nb.style.transform=T(x+(s.nk===s.next?W:-W));}
+  function finish(s,go){if(s.fin)return;s.fin=1;clearTimeout(s.tm);
+    if(go&&s.nb){tabY[view]=s.y0;view=s.nk;const nv=view;document.querySelectorAll('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===nv));
+      ['clock','materials','jobs','clients','est'].forEach(x=>{const el=$('#v-'+x);if(el!==s.nb)el.hidden=true;});clear(s.cv);clear(s.nb);s.nb.hidden=false;window.scrollTo(0,s.ty);}
+    else{clear(s.cv);if(s.nb){s.nb.hidden=true;clear(s.nb);}}
+    document.documentElement.classList.remove('tr-sw');swBusy=false;st=null;if(swPending){swPending=false;render();}}
+  function settle(s,go){st=s;if(!s.nb)go=false;const W=s.W,tx=go?(s.nk===s.next?-W:W):0,rem=Math.abs(tx-s.px);
+    if(rem<1){finish(s,go);return;}
+    const v=Math.abs(s.v||0),dur=Math.round(Math.max(180,Math.min(320,rem/Math.max(v,1.1))));const tr='transform '+dur+'ms '+EASE;
+    getComputedStyle(s.cv).transform;   /* lock in the last finger position so the transition starts from it */
+    s.cv.style.transition=tr;s.cv.style.transform=T(tx);if(s.nb){s.nb.style.transition=tr;s.nb.style.transform=T(tx+(s.nk===s.next?W:-W));}
+    const end=e=>{if(e&&e.target!==s.cv)return;s.cv.removeEventListener('transitionend',end);finish(s,go);};
+    s.cv.addEventListener('transitionend',end);s.tm=setTimeout(end,dur+60);}
+  const cancel=()=>{const s=sw;sw=null;if(s&&s.m===1){s.v=0;settle(s,false);}};
+  document.addEventListener('touchstart',e=>{if(sw&&sw.m===1){cancel();return;}if(st)finish(st,!!st.go);sw=null;if(e.touches.length!==1)return;const p=e.touches[0];
+    if(p.clientX<20||p.clientX>window.innerWidth-20||blocked(e.target))return;sw={x:p.clientX,y:p.clientY,t:Date.now(),m:0,h:[]};},{passive:true});
+  document.addEventListener('touchmove',e=>{const s=sw;if(!s)return;
+    if(e.touches.length!==1){cancel();return;}
+    if(RM.matches)return;const p=e.touches[0],dx=p.clientX-s.x,dy=p.clientY-s.y;
+    if(s.m===0){const ax=Math.abs(dx),ay=Math.abs(dy);if(ax<10&&ay<10)return;
+      if(ax<1.5*ay||selected()||document.querySelector('.scrim,.viewer')){sw=null;return;}   /* vertical (or not allowed): leave it to the browser */
+      s.m=1;s.ox=dx;begin(s);}
+    if(e.cancelable)e.preventDefault();const now=performance.now(),d=dx-s.ox;s.h.push([now,d]);while(s.h.length>2&&now-s.h[0][0]>100)s.h.shift();move(s,d);},{passive:false});
+  document.addEventListener('touchcancel',cancel,{passive:true});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){cancel();if(st)finish(st,!!st.go);}});
+  document.addEventListener('touchend',e=>{const s0=sw;sw=null;if(!s0||!e.changedTouches.length)return;
+    if(s0.m===1){const h=s0.h,now=performance.now(),a=h[0],b=h[h.length-1];s0.v=(b&&now-b[0]<100&&b[0]>a[0])?(b[1]-a[1])/(b[0]-a[0]):0;
+      const d=s0.d||0,v=s0.v,W=s0.W;let go=Math.abs(d)>W*0.4;if(Math.abs(v)>0.35&&Math.abs(d)>12)go=(v<0)===(d<0);
+      if(selected()||document.querySelector('.scrim,.viewer'))go=false;s0.go=go&&!!s0.nb;settle(s0,s0.go);return;}
+    if(!RM.matches)return;const p=e.changedTouches[0];   /* reduced motion: the old instant swipe */
     const dx=p.clientX-s0.x,dy=p.clientY-s0.y;if(Date.now()-s0.t>700||Math.abs(dx)<60||Math.abs(dx)<1.5*Math.abs(dy))return;
-    if(document.querySelector('.scrim,.viewer'))return;const sel=window.getSelection&&String(window.getSelection());if(sel)return;
+    if(document.querySelector('.scrim,.viewer'))return;if(selected())return;
     const cur=view==='clients'?'jobs':view;const i=ORDER.indexOf(cur);const j=i+(dx<0?1:-1);if(i<0||j<0||j>=ORDER.length)return;
     show(ORDER[j]);},{passive:true});})();
 $('#mg-back').addEventListener('click',()=>show('jobs'));
@@ -2883,10 +2927,10 @@ document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.clos
   jClient=cid;try{localStorage.setItem(LS+'.jobClient',cid);}catch(e){}try{openInv.add(cid+'|');}catch(e){}show('jobs');
   requestAnimationFrame(()=>{const t=document.querySelector('[data-jtog="'+CSS.escape(cid+'|')+'"]');if(t){const y=t.getBoundingClientRect().top+window.scrollY-12;window.scrollTo(0,Math.max(0,y));}else window.scrollTo(0,0);});});
 window.__trToInvoice=()=>toInvoiceList().map(x=>Object.assign({},x,{age:ageTxt(x.first)}));
-function render(){renderClock();renderToInvoice();if(view==='clients'){renderClients();renderBackup();}if(view==='materials')renderMaterials();if(view==='jobs')renderJobs();if(view==='est')renderEst();}
+function render(){if(swBusy){swPending=true;return;}renderClock();renderToInvoice();if(view==='clients'){renderClients();renderBackup();}if(view==='materials')renderMaterials();if(view==='jobs')renderJobs();if(view==='est')renderEst();}
 let jobsTick=0;
 setInterval(()=>{tick();
-  if(view==='jobs'&&running()&&++jobsTick%15===0&&!(pickAt&&Date.now()-pickAt<180000)){const out=$('#j-out'),ae=document.activeElement;
+  if(view==='jobs'&&running()&&++jobsTick%15===0&&!swBusy&&!(pickAt&&Date.now()-pickAt<180000)){const out=$('#j-out'),ae=document.activeElement;
     if(out&&!(ae&&out.contains(ae)&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName))&&!$('#sheet-host').innerHTML){
       const opened=[...out.querySelectorAll('details')].map(d=>d.open),y=window.scrollY;renderJobs();
       out.querySelectorAll('details').forEach((d,i)=>{if(opened[i])d.open=true;});window.scrollTo(0,y);}}},1000);
