@@ -1607,8 +1607,8 @@ function editMaterial(id,m){
       if(mcp){try{out.driveId=await driveUpload(sh.blob,sh.type,rcptName(out,extOf(sh.type)),inAddr(out.clientId,'rcpt'));delete out.fileId;out.fileType=sh.type;out.fileName=f.name||'invoice';}
         catch(e){driveErr=e;}}
       if(!mcp||driveErr){
-        const hard=driveErr&&['needs_reauth','server_not_connected','not_in_manifest','approval_required','blocked_by_policy','selection_required'].includes(driveErr.code);
-        if(assets&&!hard){try{const r=await assets.upload(sh.blob,{type:sh.type});out.fileId=r.id;delete out.driveId;out.fileType=sh.type;out.fileName=f.name||'invoice';toast('Google Drive unavailable · receipt kept in the app, moves to Drive at your next backup');}
+        const hard=driveErr&&['not_in_manifest','approval_required','blocked_by_policy','selection_required'].includes(driveErr.code);
+        if(assets&&!hard){try{const r=await assets.upload(sh.blob,{type:sh.type});out.fileId=r.id;delete out.driveId;out.fileType=sh.type;out.fileName=f.name||'invoice';toast(driveErr&&!QUIET_DRIVE.includes(driveErr.code)?'Google Drive didn\'t take it · receipt kept on this phone, goes at the next backup':'Receipt saved on this phone · goes to Google Drive at the next backup');}
           catch(e){btn.disabled=false;btn.textContent='Save';err.textContent=e&&e.code==='too_large'?'File is too big (max 20 MB).':'Could not save the file. Try again.';err.hidden=false;return;}}
         else{btn.disabled=false;btn.textContent='Save';err.textContent=driveErr?mcpMsg(driveErr,'Could not save to Google Drive. Try again.'):'Could not save the file.';err.hidden=false;return;}}
       if(oldAsset&&oldAsset!==out.fileId&&assets){try{await assets.delete(oldAsset);}catch(e){}}}
@@ -1840,7 +1840,7 @@ async function runBackup(auto){
       catch(e){if(e&&['needs_reauth','server_not_connected','not_in_manifest','approval_required','blocked_by_policy','selection_required'].includes(e.code))throw e;
         failed++;failInfo.push((m.supplier||'Receipt')+' '+tDate(m.date)+': '+((e&&(e.code||e.name))||'error')+' '+String((e&&e.message)||'').slice(0,160));}}
     const itodo=Object.entries(state.invfiles).filter(([,f])=>f.fileId);
-    for(const [id,f] of itodo){step('Moving invoices to Google Drive… '+(itodo.indexOf(itodo.find(x=>x[0]===id))+1)+' of '+itodo.length);
+    for(const [id,f] of itodo){if(upNow.has(id)||!state.invfiles[id]||state.invfiles[id].fileId!==f.fileId)continue;step('Moving invoices to Google Drive… '+(itodo.indexOf(itodo.find(x=>x[0]===id))+1)+' of '+itodo.length);
       try{const r=await fetch('/_blob/'+f.fileId);if(!r.ok)throw new Error('fetch');const blob=await r.blob();
         const driveId=await driveUpload(blob,f.fileType||blob.type||'application/pdf',invName(f),inAddr(f.clientId,f.role?'job':'inv'));
         const nf=Object.assign({},f,{driveId});delete nf.fileId;put('invfile',id,nf);if(assets){try{await assets.delete(f.fileId);}catch(e){}}done++;}
@@ -2173,7 +2173,8 @@ function productList(mats){const map={},ord=[];
     items.forEach(i=>{if(!i||!i.name)return;const nm=simpleName(i.name);const k=prodKey(nm);if(!map[k]){map[k]={name:nm,colour:i.colour||'',key:prodKey(nm),ckey:prodKey(i.colour),qty:0};ord.push(k);}map[k].qty+=+i.qty||1;});});
   const cmp=(x,y)=>x.localeCompare(y,'en',{sensitivity:'base',numeric:true});
   return ord.map(k=>map[k]).sort((a,b)=>(isPaint(b)-isPaint(a))||cmp(a.key,b.key));}
-function renderJobs(){
+function renderJobs(){renderJobs0();bindJobFiles();}
+function renderJobs0(){
   const sel=$('#j-client');
   if(!jClient||!state.clients[jClient]){let best=null;for(const e of Object.values(state.entries))if(e.clientId&&state.clients[e.clientId]&&(!best||e.start>best.start))best=e;
     jClient=best?best.clientId:((sortedClients()[0]||[])[0]||null);}
@@ -2251,16 +2252,44 @@ function invFilesOf(cid,inv){return Object.entries(state.invfiles).filter(([,f])
 async function fileBuf(m){if(m.fileId){const r=await fetch('/_blob/'+m.fileId);if(!r.ok)throw new Error(r.status);return r.arrayBuffer();}
   if(!mcp||!m.driveId)throw {code:'no_drive'};const p=payloadOf(await mcp.callTool(GD,'download_file_content',{fileId:m.driveId},{cache:{staleTime:300000,gcTime:3600000}}));
   if(!p||typeof p.content!=='string')throw {code:'tool_error'};const bin=atob(p.content);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u.buffer;}
-async function addInvFile(inv,f){const type0=fileTypeOf(f);
+/* Adding a file: it is kept on this phone first (so it shows on the card at once), then sent to Google Drive
+   right away when the Drive key is good. Otherwise it stays on the phone and goes at the next backup. */
+const QUIET_DRIVE=['needs_reauth','declined','server_not_connected','server_unavailable','no_drive'];
+const upNow=new Set();
+function driveKeyOk(){if(!mcp)return false;const D=window.__trDrive;return !D||!D.hasToken||D.hasToken();}
+async function upLocalFile(id,quiet){const f=state.invfiles[id];if(!f||!f.fileId||upNow.has(id)||bkBusy||!driveKeyOk())return false;
+  upNow.add(id);try{const r=await fetch('/_blob/'+f.fileId);if(!r.ok)throw {code:'local_missing'};const blob=await r.blob();
+    const driveId=await driveUpload(blob,f.fileType||blob.type||'application/pdf',invName(f),inAddr(f.clientId,f.role?'job':'inv'));
+    const cur=state.invfiles[id];if(cur&&cur.fileId===f.fileId){const nf=Object.assign({},cur,{driveId});delete nf.fileId;put('invfile',id,nf);if(assets){try{await assets.delete(f.fileId);}catch(e){}}}
+    if(!quiet)toast((f.invoice||'File')+' saved to Google Drive');return true;}
+  catch(e){if(!(e&&QUIET_DRIVE.includes(e.code))){console.warn('Drive upload waiting:',e&&(e.code||e.message));if(!quiet)toast('Saved on this phone. Google Drive didn\'t take it yet, it goes at the next backup.');}return false;}
+  finally{upNow.delete(id);}}
+/* store the file for a record; returns the new id, or null (a short message is shown) */
+async function attachFile(rec,blob,type,title,folderFn){
+  try{if(!assets)throw {code:'no_assets'};const r=await assets.upload(blob,{type});rec.fileId=r.id;}
+  catch(e){if(e&&e.code==='too_large'){toast('This file is too big (max 20 MB).');return null;}
+    if(!driveKeyOk()){toast('Couldn\'t save the file on this phone. Try again.');return null;}
+    try{rec.driveId=await driveUpload(blob,type,title,folderFn);}catch(e2){toast(mcpMsg(e2,'Couldn\'t save the file. Try again.'));return null;}}
+  const id=newId('f');delete rec.kind;put('invfile',id,rec);return id;}
+async function addInvFile(inv,f,cid){cid=cid||jClient;const type0=fileTypeOf(f);
   if(!['image/jpeg','image/png','image/webp','application/pdf'].includes(type0)){toast('Use a PDF or a photo');return;}
-  toast('Saving '+inv+' to Google Drive…');
   const sh=type0==='application/pdf'?{blob:f,type:type0}:await shrinkImage(f,type0).catch(()=>({blob:f,type:type0}));
-  const rec={kind:'invfile',clientId:jClient,invoice:inv,fileType:sh.type,fileName:f.name||inv,created:Date.now()};
-  try{if(!mcp)throw {code:'no_drive'};rec.driveId=await driveUpload(sh.blob,sh.type,invName(rec),inAddr(jClient,'inv'));}
-  catch(e){if(!assets){toast(mcpMsg(e,'Could not save to Google Drive. Try again.'));return;}
-    try{const r=await assets.upload(sh.blob,{type:sh.type});rec.fileId=r.id;}catch(e2){toast('Could not save the file. Try again.');return;}}
-  delete rec.kind;put('invfile',newId('f'),rec);toast(inv+' saved');}
-$('#j-out').addEventListener('change',ev=>{const i=ev.target.closest('[data-jfile]');if(!i||!i.files[0])return;addInvFile(i.dataset.jfile,i.files[0]);});
+  const rec={kind:'invfile',clientId:cid,invoice:inv,fileType:sh.type,fileName:f.name||inv,created:Date.now()};
+  const id=await attachFile(rec,sh.blob,sh.type,invName(rec),inAddr(cid,'inv'));if(!id)return;
+  if(state.invfiles[id]&&state.invfiles[id].fileId&&driveKeyOk()){toast(inv+' added');await upLocalFile(id);}
+  else toast(inv+' added'+(state.invfiles[id]&&state.invfiles[id].fileId?' on this phone':''));}
+/* the file inputs get their own handler: iPhone fires 'change' on the input that was tapped, even when the screen
+   was redrawn while the file picker was open (then the old input is no longer in the page and a listener on the
+   page never hears it) */
+let pickAt=0;
+function bindJobFiles(){const out=$('#j-out');if(!out)return;const cid=jClient;
+  out.querySelectorAll('input[type=file]').forEach(i=>{i.onclick=()=>{pickAt=Date.now();};i.oncancel=()=>{pickAt=0;};
+    i.onchange=()=>{pickAt=0;onJobFile(i,cid).catch(e=>{console.warn('add file',e);toast('Couldn\'t add the file. Try again.');});};});}
+async function onJobFile(i,cid){const fs=[...(i.files||[])];try{i.value='';}catch(e){}if(!fs.length||!cid)return;
+  if(i.dataset.jfile){await addInvFile(i.dataset.jfile,fs[0],cid);return;}
+  if(i.dataset.jplan){if(await addJobFile(cid,'plan',fs[0],'Saving floorplan…'))toast('Floorplan added'+(sampleFn?' · tap Read from floorplan':''));return;}
+  if(i.dataset.jphoto){let ok=0;for(let k=0;k<fs.length;k++){if(await addJobFile(cid,'photo',fs[k],'Saving photo '+(k+1)+' of '+fs.length+'…'))ok++;}
+    toast(ok+' photo'+(ok===1?'':'s')+' added');}}
 $('#j-out').addEventListener('click',async ev=>{const b=ev.target.closest('#j-saveall');if(!b||b.disabled)return;
   const list=Object.values(state.invfiles).filter(f=>f.clientId===jClient&&!f.role).sort((a,c)=>String(a.invoice).localeCompare(String(c.invoice)));
   b.disabled=true;let n=0;
@@ -2309,15 +2338,14 @@ function jfTitle(f){const c=state.clients[f.clientId];const list=jobFiles(f.clie
   return ((c?c.name+' - ':'')+(f.role==='plan'?'Floorplan':'Photo')+(i>=0?' '+(i+1):'')).replace(/[\\/:*?"<>|]+/g,'-');}
 async function addJobFile(cid,role,f,label){let type0=fileTypeOf(f);let blob=f;
   if(!['image/jpeg','image/png','image/webp','application/pdf'].includes(type0)){if(/^image\//.test(f.type||'')){try{blob=await toJpeg(f);type0='image/jpeg';}catch(e){toast('This photo type can\'t be used. Try another.');return false;}}else{toast('Use a PDF or a photo');return false;}}
-  toast(label||'Saving to Google Drive…');
+  toast(label||'Saving…');
   const sh=type0==='application/pdf'?{blob,type:type0}:await shrinkImage(blob,type0).catch(()=>({blob,type:type0}));
   const n=jobFiles(cid,role).length+1,c=state.clients[cid];
   const rec={kind:'invfile',clientId:cid,role,invoice:'',fileType:sh.type,fileName:f.name||role,created:Date.now()};
   const title=((c?c.name+' - ':'')+(role==='plan'?'Floorplan ':'Photo ')+n).replace(/[\\/:*?"<>|]+/g,'-')+'.'+extOf(sh.type);
-  try{if(!mcp)throw {code:'no_drive'};rec.driveId=await driveUpload(sh.blob,sh.type,title,inAddr(cid,'job'));}
-  catch(e){if(!assets){toast(mcpMsg(e,'Could not save to Google Drive. Try again.'));return false;}
-    try{const r=await assets.upload(sh.blob,{type:sh.type});rec.fileId=r.id;}catch(e2){toast('Could not save the file. Try again.');return false;}}
-  delete rec.kind;put('invfile',newId('f'),rec);return true;}
+  const id=await attachFile(rec,sh.blob,sh.type,title,inAddr(cid,'job'));if(!id)return false;
+  if(state.invfiles[id]&&state.invfiles[id].fileId)await upLocalFile(id,true);
+  return true;}
 function editMeas(cid,autoRead){const c=state.clients[cid];if(!c)return;const m=measOf(c);const plans=jobFiles(cid,'plan');
   openSheet(`<h3>Measurements</h3><p class="hint" style="font-size:15px">${esc(c.name)}</p>
   <div class="field"><label for="ms-type">Type of job</label><select id="ms-type" class="input">${Object.entries(JTYPE).map(([k,l])=>`<option value="${k}"${(m.type||'int')===k?' selected':''}>${esc(l)}</option>`).join('')}</select></div>
@@ -2357,11 +2385,7 @@ $('#j-out').addEventListener('click',ev=>{
     if(fb.dataset.jfin==='done'){if(!fb.dataset.armed){fb.dataset.armed='1';fb.textContent='Tap again to reopen';setTimeout(()=>{if(document.body.contains(fb))renderJobs();},3000);return;}
       const o=Object.assign({},c);o.finished=null;put('client',jClient,o);toast('Job reopened');return;}
     put('client',jClient,Object.assign({},c,{finished:Date.now()}));toast(measArea(c)>0?'Job finished · your speed is updated':'Job finished · add measurements so the app can learn your speed');}});
-$('#j-out').addEventListener('change',async ev=>{const cid=jClient;
-  const pl=ev.target.closest('[data-jplan]');if(pl&&pl.files[0]){const f=pl.files[0];pl.value='';if(await addJobFile(cid,'plan',f,'Saving floorplan to Google Drive…'))toast('Floorplan saved'+(sampleFn?' · tap Read from floorplan':''));return;}
-  const ph=ev.target.closest('[data-jphoto]');if(ph&&ph.files.length){const fs=[...ph.files];ph.value='';let ok=0;
-    for(let i=0;i<fs.length;i++){if(await addJobFile(cid,'photo',fs[i],'Saving photo '+(i+1)+' of '+fs.length+'…'))ok++;}
-    toast(ok+' photo'+(ok===1?'':'s')+' saved');}});
+/* floorplan and photo inputs: see bindJobFiles() */
 
 /* ---------- estimates ---------- */
 let estEdit=null,estDraft=null,estPhotos=[],estAiMsg='',estAiCtl=null;
@@ -2557,7 +2581,7 @@ window.__trToInvoice=()=>toInvoiceList().map(x=>Object.assign({},x,{age:ageTxt(x
 function render(){renderClock();renderToInvoice();if(view==='clients'){renderClients();renderBackup();}if(view==='materials')renderMaterials();if(view==='jobs')renderJobs();if(view==='est')renderEst();}
 let jobsTick=0;
 setInterval(()=>{tick();
-  if(view==='jobs'&&running()&&++jobsTick%15===0){const out=$('#j-out'),ae=document.activeElement;
+  if(view==='jobs'&&running()&&++jobsTick%15===0&&!(pickAt&&Date.now()-pickAt<180000)){const out=$('#j-out'),ae=document.activeElement;
     if(out&&!(ae&&out.contains(ae)&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName))&&!$('#sheet-host').innerHTML){
       const opened=[...out.querySelectorAll('details')].map(d=>d.open),y=window.scrollY;renderJobs();
       out.querySelectorAll('details').forEach((d,i)=>{if(opened[i])d.open=true;});window.scrollTo(0,y);}}},1000);
