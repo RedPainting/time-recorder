@@ -633,17 +633,19 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
 #v-gst .ow-r.pr .ow-v{white-space:normal;text-align:left;max-width:100%;overflow-wrap:anywhere;font-weight:500}
 #v-gst .ow-n{min-width:0}
 #v-gst .xact{display:flex;flex-wrap:wrap;gap:4px 16px;margin:2px 0 4px}#v-gst .xact .btn.link{padding:6px 0;min-height:0;font-size:14px}#v-gst .xact .btn.link.mute{color:var(--muted)}.xsg{color:var(--ink)}.xbulk{margin:6px 0 2px;border-top:1px solid var(--line);padding-top:6px}.xig{margin:6px 0;color:var(--muted)}.xig summary{cursor:pointer;padding:6px 0}.xpk{display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto;margin:8px 0}.xpk-j{text-align:left;justify-content:flex-start}.xpk-j.on{border-color:var(--accent)}.xpk-s{color:var(--muted);font-size:12px;margin-left:6px}.xch{padding:0 4px;min-height:0;font-size:13px}.xhow{color:var(--muted)}
+#v-gst .gst-up{display:flex;flex-direction:column;gap:4px}
+#v-gst .xupd{width:100%;min-height:48px;font-size:16px;font-weight:600;border-radius:14px;background:var(--surface);border:1px solid var(--accent);color:var(--accent)}
+#v-gst .xupd:disabled{opacity:1;color:var(--muted);border-color:var(--line)}
+#v-gst .gst-up .xstamp{padding:0 2px}
+#v-gst .xres{font-size:13px;color:var(--ink);padding:0 2px}
+#v-gst .xres.err{color:var(--warn)}
+#v-gst .xres .xbk{padding:0;min-height:0;font-size:13px;display:inline}
 #v-gst .gst-top{padding:12px 14px 14px!important;display:flex;flex-direction:column;gap:2px;border-radius:14px}
 #v-gst .gt-p{font-size:13px;color:var(--muted);font-weight:600}
 #v-gst .gt-l{font-size:15px;color:var(--muted);margin-top:4px}
 #v-gst .gt-v{font-size:38px;line-height:1.1;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:-.5px}
 #v-gst .gt-s{font-size:14px;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:4px}
 #v-gst .gt-d{font-size:13px;color:var(--muted)}
-#v-gst .gst-sl{display:flex;align-items:center;gap:6px;min-height:32px}
-#v-gst .gst-sl .xstamp{flex:0 1 auto}
-#v-gst .xref-i{background:none;border:0;padding:6px;margin:-6px 0;width:34px;height:34px;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
-#v-gst .xref-i svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#v-gst .xref-i.busy svg{animation:xspin 1s linear infinite}@keyframes xspin{to{transform:rotate(360deg)}}
 #v-gst .gf{padding:0 12px!important;gap:0;border-radius:14px}
 #v-gst .gf-h{display:flex;justify-content:space-between;align-items:center;gap:8px;width:auto;margin:0 -12px;padding:0 12px;min-height:48px;background:none;border:0;font:inherit;font-size:15px;letter-spacing:0;text-transform:none;color:var(--ink);font-weight:600;text-align:left;cursor:pointer}
 #v-gst .gf.open .gf-h{border-bottom:1px solid var(--line)}
@@ -3049,7 +3051,8 @@ function taxRate(){const t=state.meta.tax;const r=t&&t.rate!==''&&t.rate!=null?+
 const pct=r=>(Math.round(r*100)/100)+'%';
 
 /* ----- Xero data (read only copy of xero-invoices.json, kept on this phone for offline) ----- */
-const XK=LS+'.xero';let XD=null,xErr='',xBusy=false,xIdx=null;try{XD=JSON.parse(localStorage.getItem(XK)||'null');}catch(e){XD=null;}
+const XK=LS+'.xero';let XD=null,xErr='',xBusy=false,xIdx=null,xRes=null;
+function xErrTxt(c){return c==='not_found'?'The Xero file isn\'t in "Timetracker shared data" yet. Save it from the Claude app first.':c==='server_unavailable'?'Couldn\'t reach Google Drive. Showing the last copy on this phone.':c==='bad_file'?'The Xero file couldn\'t be read. Showing the last copy on this phone.':c==='server_not_connected'?'Google Drive isn\'t connected.':'Couldn\'t read the Xero data just now.';}try{XD=JSON.parse(localStorage.getItem(XK)||'null');}catch(e){XD=null;}
 const xeroOk=d=>!!(d&&typeof d==='object'&&Array.isArray(d.invoices));
 function xData(){return XD&&xeroOk(XD.d)?XD.d:null;}
 window.__trXeroIn=(d,meta)=>{if(!xeroOk(d)){xErr='bad_file';render();return false;}XD={d,got:Date.now(),fileTime:(meta&&meta.fileTime)||''};xErr='';xIdx=null;
@@ -3209,9 +3212,10 @@ function renderGst(){const out=$('#gst-out');if(!out)return;const S=gstCalc(),X=
   /* where the numbers come from */
   {let h=xStampHtml();
     if(!X)h+=`<div class="xstamp">${esc(on?'No Xero data on this phone yet. Using this app\'s own invoices until it is read.':'Using this app\'s own invoices. Connect Google Drive (Client/Jobs → Manage → Backup) to read the Xero data.')}</div>`;
-    if(xErr)h+=`<div class="xstamp old">${esc(xErr==='not_found'?'The Xero file isn\'t in "Timetracker shared data" yet. Save it from the Claude app first.':xErr==='server_unavailable'?'Couldn\'t reach Google Drive. Showing the last copy on this phone.':xErr==='bad_file'?'The Xero file couldn\'t be read. Showing the last copy on this phone.':xErr==='server_not_connected'?'Google Drive isn\'t connected.':'Couldn\'t read the Xero data just now.')}</div>`;
-    if(on)h=`<div class="gst-sl">${h||'<div class="xstamp"></div>'}<button type="button" class="xref-i${xBusy?' busy':''}" data-xref ${xBusy?'disabled':''} aria-label="${xBusy?'Reading Xero data…':'Refresh Xero data'}" title="Refresh Xero data"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button></div>`;
-    S0=h;}
+    if(xErr&&!(xRes&&xRes.err))h+=`<div class="xstamp old">${esc(xErrTxt(xErr))}</div>`;
+    /* a clear button to read the shared folder again, the stamp as small text under it, then the result of the last tap */
+    S0=`<div class="gst-up"><button type="button" class="btn xupd" data-xref ${xBusy?'disabled aria-busy="true"':''}>${xBusy?'Updating…':'Update from shared folder'}</button>${h}`
+      +(xRes&&!xBusy?`<div class="xres${xRes.err?' err':''}" role="status">${esc(xRes.t)}${xRes.bk?' <button type="button" class="btn link xbk" data-xopenbk>Open Backup</button>':''}</div>`:'')+'</div>';}
   /* this period */
   const c=S.cur,neg=c.toPay<0;
   L.push(`<div class="owed jm gst-top"><div class="gt-p">${esc(c.per.label)} · now</div><div class="gt-l">Put aside</div><div class="gt-v">${esc(money.format(c.tot))}</div>`
@@ -3268,8 +3272,16 @@ function renderGst(){const out=$('#gst-out');if(!out)return;const S=gstCalc(),X=
     +`<div class="tx-s">Matched by invoice number, the Xero reference (the job address), or the Xero contact with the amount and work dates. These still count in the GST numbers above.</div>`,'xum'));}
   L.push(fold('rate','Set-aside rate',pct(S.rate),`<div class="tx-s">${esc(S.rateSrc==='xero'?'Income tax set-aside '+pct(S.rate)+' from the Xero data. Your own rate '+pct(taxRate())+' is used when it has none.':'Income tax set-aside rate '+pct(S.rate)+' of each paid invoice (excl GST).')}</div><button type="button" class="btn link tx-rate" data-txrate>Change</button>`));
   out.innerHTML=L.join('');}
-document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-xref]');if(!b||xBusy)return;const D=window.__trDrive;if(!D||!D.readXero)return;
-  xBusy=true;render();D.readXero().then(d=>{xBusy=false;render();toast(d?'Xero data updated':'Xero data checked');},e=>{xBusy=false;render();toast(e&&e.code==='not_found'?'No Xero file in the shared folder yet':'Couldn\'t read the Xero data just now');});});
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-xref]');if(!b||xBusy||b.disabled)return;const D=window.__trDrive;
+  if(!D||!D.readXero||!(D.connected&&D.connected())){xRes={t:'Connect Google Drive first: Client/Jobs → Manage → Backup. Then tap Update again.',err:true,bk:true};renderGst();return;}
+  const was=XD&&XD.d?String(XD.d.exportedAt||''):null;xBusy=true;xRes=null;render();   /* read only: the shared folder is never written to */
+  D.readXero().then(d=>{xBusy=false;
+    if(xErr||!d)xRes={t:xErrTxt(xErr||'error'),err:true};
+    else{const now=XD&&XD.d?String(XD.d.exportedAt||''):'';const st=xStamp();const when=st?st.text.replace(/^Xero data from /,'').replace(/ · over a week old$/,''):'';
+      xRes=was!==null&&now===was?{t:'Already up to date'+(when?', data from '+when:'')}:{t:'Updated, data from '+(when||'an unknown date')};}
+    render();},
+   e=>{xBusy=false;xRes={t:xErrTxt((e&&e.code)||xErr||'error'),err:true};render();});});
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-xopenbk]');if(!b)return;xRes=null;window.__trOpenBackup&&window.__trOpenBackup();});
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-txrate]');if(!b)return;
   openSheet(`<h3>Income tax rate</h3><p class="hint">The part of each paid invoice (excl GST) to put aside for income tax. Saved with your data and backups.${xData()&&setAside().src==='xero'?' The Xero data has its own rate ('+esc(pct(setAside().rate))+'), which is used while it is there.':''}</p>
     <div class="field"><label for="tx-r">Rate (%)</label><input id="tx-r" class="input" type="number" inputmode="decimal" step="0.5" min="0" max="100" value="${esc(String(taxRate()))}"></div>
