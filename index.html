@@ -635,6 +635,15 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
 #v-gst .ow-r.pr .ow-v{white-space:normal;text-align:left;max-width:100%;overflow-wrap:anywhere;font-weight:500}
 #v-gst .ow-n{min-width:0}
 #v-gst .xact{display:flex;flex-wrap:wrap;gap:4px 16px;margin:2px 0 4px}#v-gst .xact .btn.link{padding:6px 0;min-height:0;font-size:14px}#v-gst .xact .btn.link.mute{color:var(--muted)}.xsg{color:var(--ink)}.xbulk{margin:6px 0 2px;border-top:1px solid var(--line);padding-top:6px}.xig{margin:6px 0;color:var(--muted)}.xig summary{cursor:pointer;padding:6px 0}.xpk{display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto;margin:8px 0}.xpk-j{text-align:left;justify-content:flex-start}.xpk-j.on{border-color:var(--accent)}.xpk-s{color:var(--muted);font-size:12px;margin-left:6px}.xch{padding:0 4px;min-height:0;font-size:13px}.xhow{color:var(--muted)}
+#v-gst .ird-add{width:100%;min-height:44px;margin:8px 0 2px;border-radius:12px;background:var(--surface);border:1px solid var(--line);color:var(--accent);font-weight:600}
+#v-gst .ird-add2{align-self:flex-start;padding:8px 0;min-height:0;font-size:14px}
+#v-gst .ird-l{display:flex;flex-direction:column;margin:2px 0}
+#v-gst .ird-i{display:flex;justify-content:space-between;gap:8px;background:none;border:0;border-top:1px solid var(--line);padding:8px 0;color:var(--muted);font:inherit;font-size:13px;text-align:left;cursor:pointer;width:100%}
+#v-gst .ird-i span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#v-gst .ird-a{color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+#v-gst .ird-full .ow-v{color:var(--run)}
+#v-gst .gt-ird{color:var(--muted)}
+#tx-card .tx-ird{margin:0;padding:0 0 2px}
 #v-gst .gst-up{display:flex;flex-direction:column;gap:4px}
 #v-gst .xupd{width:100%;min-height:48px;font-size:16px;font-weight:600;border-radius:14px;background:var(--surface);border:1px solid var(--accent);color:var(--accent)}
 #v-gst .xupd:disabled{opacity:1;color:var(--muted);border-color:var(--line)}
@@ -1116,7 +1125,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
       Object.keys(A).forEach(function(id){o[id]=A[id];});
       Object.keys(B).forEach(function(id){if(!(id in A)){o[id]=B[id];return;}
         var x=A[id],y=B[id];if(JSON.stringify(x)===JSON.stringify(y))return;
-        if(k==='meta'&&id==='xlinks'&&x&&y&&x.map&&y.map){var lm=Object.assign({},x.map);Object.keys(y.map).forEach(function(n){var p=lm[n],q=y.map[n];if(!p||(+(q&&q.at)||0)>(+(p&&p.at)||0)||((+(q&&q.at)||0)===(+(p&&p.at)||0)&&preferB))lm[n]=q;});o[id]=Object.assign({},x,y,{map:lm,updated:Math.max(+x.updated||0,+y.updated||0)});return;}
+        if(k==='meta'&&(id==='xlinks'||id==='irdpay')&&x&&y&&x.map&&y.map){var lm=Object.assign({},x.map);Object.keys(y.map).forEach(function(n){var p=lm[n],q=y.map[n];if(!p||(+(q&&q.at)||0)>(+(p&&p.at)||0)||((+(q&&q.at)||0)===(+(p&&p.at)||0)&&preferB))lm[n]=q;});o[id]=Object.assign({},x,y,{map:lm,updated:Math.max(+x.updated||0,+y.updated||0)});return;}
         if(k==='meta'&&id==='xeropacks'&&x&&y&&x.map&&y.map){o[id]=Object.assign({},x,y,{map:preferB?Object.assign({},x.map,y.map):Object.assign({},y.map,x.map)});return;}
         var ux=+(x&&x.updated)||0,uy=+(y&&y.updated)||0;
         o[id]=ux!==uy?(uy>ux?y:x):(preferB?y:x);});
@@ -3182,6 +3191,38 @@ function gstCalc(now){now=now||Date.now();const rate=gstRateX(),sa=setAside(),cu
   const gstIn=(a,b)=>{const A=ymdT(a),B=ymdT(b);if(!isFinite(A)||!isFinite(B))return null;let g=0;const inR=t=>{const o=nzYMD(t),u=Date.UTC(o.y,o.m,o.d);return u>=A&&u<=B;};
     sales.forEach(s=>{if(s.paid&&inR(s.t))g+=s.gst;});purch.forEach(p=>{if(inR(p.t))g-=p.g;});return r2(g);};
   return {now,cur:c,prev,exp:E,ty,thisTY,lastTY,tys,rate:sa.rate,rateSrc:sa.src,gstRate:rate,src:xData()?'xero':'app',any:sales.length>0,gstIn};}
+/* ----- payments to IRD: the user's own record only (saved in TimeRecorderBot data, in backups and sync); nothing is sent to IRD or Xero ----- */
+const IRD_FOR={gst:'GST',inc:'Income tax & ACC',oth:'Other'};
+function irdMap(){const m=state.meta.irdpay;return m&&m.map&&typeof m.map==='object'?m.map:{};}
+function irdList(key){return Object.entries(irdMap()).filter(([,v])=>v&&!v.del&&isFinite(+v.amt)&&+v.amt>0&&(key==null||+v.per===+key)).map(([id,v])=>Object.assign({id},v)).sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.at||0)-(a.at||0));}
+function irdPaid(key){return r2(irdList(key).reduce((t,v)=>t+(+v.amt||0),0));}
+function irdSave(id,v){const map=Object.assign({},irdMap());map[id]=Object.assign({at:Date.now()},v);put('meta','irdpay',{map,updated:Date.now()});}
+function irdLeft(tot,key){const paid=irdPaid(key);return {paid,left:r2(Math.max(0,r2(tot-paid))),full:paid>0&&r2(tot-paid)<=0};}
+function irdDate(s){const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(String(s||''));return m?(+m[3])+' '+MON[+m[2]-1]+' '+m[1]:String(s||'');}
+function irdPeriods(sel){const n=nzYMD(Date.now()),o=[],seen={};for(let i=-0;i<12;i++){const p=gstPeriod(Date.UTC(n.y,n.m-2*i,15,0));if(!seen[p.key]){seen[p.key]=1;o.push(p);}}
+  if(sel&&!seen[sel]){const y=Math.floor(sel/100),m=sel%100;o.push(gstPeriod(Date.UTC(y,m,15,0)));}return o;}
+/* "Paid to IRD / Still to put aside" rows for a period */
+function irdRows(tot,key,row){const L=irdList(key);if(!L.length)return '';const r=irdLeft(tot,key);
+  return row('Paid to IRD',money.format(r.paid),'sep')+(r.full?row('Still to put aside','Paid in full','big ird-full'):row('Still to put aside',money.format(r.left),'big'))
+    +`<div class="ird-l">${L.map(v=>`<button type="button" class="ird-i" data-irdedit="${esc(v.id)}"><span>${esc(irdDate(v.date)+' · '+(IRD_FOR[v.for]||'Other')+(v.note?' · '+v.note:''))}</span><span class="ird-a">${esc(money.format(+v.amt))}</span></button>`).join('')}</div>`;}
+function irdForm(id,perKey){const v=id?irdMap()[id]:null;const n=nzYMD(Date.now());const today=n.y+'-'+String(n.m+1).padStart(2,'0')+'-'+String(n.d).padStart(2,'0');
+  const per=v?+v.per:(perKey||gstPeriod(Date.now()).key);
+  openSheet(`<h3>${v?'Payment to IRD':'Add payment to IRD'}</h3><p class="hint">Your own record of what you paid. Nothing is sent to IRD or Xero. Saved with your data and backups.</p>
+    <div class="field"><label for="ird-amt">Amount ($)</label><input id="ird-amt" class="input" type="number" inputmode="decimal" step="0.01" min="0" value="${v?esc(String(v.amt)):''}"></div>
+    <div class="field"><label for="ird-date">Date paid</label><input id="ird-date" class="input" type="date" value="${esc(v&&v.date||today)}"></div>
+    <div class="field"><label for="ird-for">What for</label><select id="ird-for" class="input">${Object.entries(IRD_FOR).map(([k,t])=>`<option value="${k}"${(v?v.for:'gst')===k?' selected':''}>${esc(t)}</option>`).join('')}</select></div>
+    <div class="field"><label for="ird-per">GST period</label><select id="ird-per" class="input">${irdPeriods(per).map(p=>`<option value="${p.key}"${p.key===per?' selected':''}>${esc(p.label+(p.key===gstPeriod(Date.now()).key?' (now)':''))}</option>`).join('')}</select></div>
+    <div class="field"><label for="ird-note">Note (optional)</label><input id="ird-note" class="input" type="text" maxlength="120" value="${v&&v.note?esc(v.note):''}"></div>
+    <div class="btns"><button class="btn primary" id="ird-save">Save</button>${v?'<button class="btn danger" id="ird-del">Delete</button>':''}<button class="btn" id="ird-x">Cancel</button></div>`);
+  $('#ird-x').addEventListener('click',closeSheet);
+  $('#ird-save').addEventListener('click',()=>{const a=r2(parseFloat(String($('#ird-amt').value).replace(',','.')));const d=String($('#ird-date').value||'');
+    if(!isFinite(a)||a<=0){toast('Enter the amount paid');return;}if(!/^\d{4}-\d\d-\d\d$/.test(d)){toast('Enter the date paid');return;}
+    const nid=id||('ird'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
+    irdSave(nid,{amt:a,date:d,for:$('#ird-for').value,per:+$('#ird-per').value,note:String($('#ird-note').value||'').trim()});closeSheet();toast((id?'Payment updated · ':'Payment saved · ')+money.format(a));});
+  const del=$('#ird-del');if(del)del.addEventListener('click',()=>{if(!del.dataset.sure){del.dataset.sure='1';del.classList.add('armed');del.textContent='Tap again to delete';return;}
+    irdSave(id,{del:true});closeSheet();toast('Payment deleted');});}
+document.addEventListener('click',ev=>{const t=ev.target.closest&&ev.target.closest('[data-irdadd],[data-irdedit]');if(!t)return;
+  if(t.dataset.irdedit!=null)irdForm(t.dataset.irdedit);else irdForm(null,+t.dataset.irdadd||0);});
 /* the set-aside lines under an invoice on the Client/Jobs page (same numbers as the GST tab) */
 function taxBlock(x){if(x.inv==='')return '';const sa=setAside(),X=xData();let paid,gst,net,t;
   if(X){const o=x.inv!=='~paid'&&xIndex().byNo[invKey(x.inv)];
@@ -3198,8 +3239,11 @@ function taxBlock(x){if(x.inv==='')return '';const sa=setAside(),X=xData();let p
 function renderTax(){const el=$('#tx-card');if(!el)return;const S=gstCalc();
   if(!S.any){el.hidden=true;el.innerHTML='';return;}
   el.hidden=false;el.className='owed jm tx';
-  el.innerHTML=`<button type="button" class="ow-h tx-h" data-txgo><span class="tx-l">Tax set-aside</span><span class="tx-t">${esc(money.format(S.cur.tot))}<span class="tx-go" aria-hidden="true"></span></span></button>`
+  /* with payments to IRD for this period: the amount still to put aside (otherwise unchanged) */
+  const ip=irdList(S.cur.per.key).length?irdLeft(S.cur.tot,S.cur.per.key):null;
+  el.innerHTML=`<button type="button" class="ow-h tx-h" data-txgo><span class="tx-l">${ip?'Still to put aside':'Tax set-aside'}</span><span class="tx-t">${esc(ip?(ip.full?'Paid in full':money.format(ip.left)):money.format(S.cur.tot))}<span class="tx-go" aria-hidden="true"></span></span></button>`
     +`<div class="tx-s tx-one">${esc('GST to pay '+money.format(S.cur.toPay)+' · income tax '+money.format(S.cur.inc)+' ('+pct(S.rate)+')')}</div>`
+    +(ip?`<div class="tx-s tx-one tx-ird">${esc('Paid to IRD '+money.format(ip.paid)+' of '+money.format(S.cur.tot))}</div>`:'')
     +`<div class="tx-s tx-one tx-per">${esc('GST period '+S.cur.per.span+' · due '+S.cur.per.due)}</div>`;}
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-txgo]');if(!b)return;show('gst');});
 /* ----- GST tab ----- */
@@ -3222,14 +3266,15 @@ function renderGst(){const out=$('#gst-out');if(!out)return;const S=gstCalc(),X=
   /* this period */
   const c=S.cur,neg=c.toPay<0;
   L.push(`<div class="owed jm gst-top"><div class="gt-p">${esc(c.per.label)} · now</div><div class="gt-l">Put aside</div><div class="gt-v">${esc(money.format(c.tot))}</div>`
-    +`<div class="gt-s">${esc((neg?'GST refund ':'GST to pay ')+money.format(neg?-c.toPay:c.toPay)+' · Income tax '+money.format(c.inc))}</div><div class="gt-d">${esc('GST period '+c.per.span+' · due '+c.per.due)}</div></div>`);
+    +`<div class="gt-s">${esc((neg?'GST refund ':'GST to pay ')+money.format(neg?-c.toPay:c.toPay)+' · Income tax '+money.format(c.inc))}</div>${(()=>{if(!irdList(c.per.key).length)return '';const r=irdLeft(c.tot,c.per.key);
+      return `<div class="gt-s gt-ird">${esc('Paid to IRD '+money.format(r.paid)+' · '+(r.full?'Paid in full':'still to put aside '+money.format(r.left)))}</div>`;})()}<div class="gt-d">${esc('GST period '+c.per.span+' · due '+c.per.due)}</div></div>`);
   if(S0)L.push(S0);
   L.push(fold('det','This period details',(neg?'Refund ':'GST ')+money.format(neg?-c.toPay:c.toPay),``
     +row('GST on sales',money.format(c.sGst))+row('GST on purchases (3/23 of '+c.m+' material'+(c.m===1?'':'s')+')','− '+money.format(c.pGst))
     +row(neg?'GST refund':'GST to pay',money.format(neg?-c.toPay:c.toPay),'sep big')
     +row('Income tax set-aside ('+pct(S.rate)+')',money.format(c.inc))
     +row('Total to put aside',money.format(c.tot),'sep big')
-    +`<div class="tx-s">${esc(c.per.from+' – '+c.per.to+' · '+(c.n?c.n+' paid invoice'+(c.n>1?'s':'')+', '+money.format(c.sNet)+' excl GST':'nothing paid yet')+' · GST return and payment due '+c.per.due)}</div>`,'gst-c'));
+    +`<div class="tx-s">${esc(c.per.from+' – '+c.per.to+' · '+(c.n?c.n+' paid invoice'+(c.n>1?'s':'')+', '+money.format(c.sNet)+' excl GST':'nothing paid yet')+' · GST return and payment due '+c.per.due)}</div>`+irdRows(c.tot,c.per.key,row)+`<button type="button" class="btn ird-add" data-irdadd="${c.per.key}">+ Add payment to IRD</button>`,'gst-c'));
   /* not paid yet */
   if(S.exp.n)L.push(fold('exp','Not paid yet · '+S.exp.n,money.format(r2(S.exp.list.reduce((t,s)=>t+(+s.total||0),0))),``
     +foldRest(S.exp.list.map(s=>{const nm=s.cid&&state.clients[s.cid]?state.clients[s.cid].name:(s.o&&(s.o.ref||s.o.contact))||'';
@@ -3243,7 +3288,7 @@ function renderGst(){const out=$('#gst-out');if(!out)return;const S=gstCalc(),X=
       +(ly?row('Last tax year (to 30 Apr '+ly.ty.end+')',money.format(ly.tot),'sep')+`<div class="tx-s">${esc('GST to pay '+money.format(ly.toPay)+' · income tax set-aside '+money.format(ly.inc))}</div>`:'')));}
   /* earlier periods */
   if(S.prev.length)L.push(fold('prev','Earlier periods',S.prev.length+' period'+(S.prev.length>1?'s':''),``
-    +foldRest(S.prev.map(p=>`<div class="gst-i">${row(p.per.label,money.format(p.tot))}<div class="tx-s">${esc('GST to pay '+money.format(p.toPay)+' ('+money.format(p.sGst)+' − '+money.format(p.pGst)+') · income tax '+money.format(p.inc)+' · due '+p.per.due)}</div></div>`),4,'period')));
+    +foldRest(S.prev.map(p=>`<div class="gst-i">${row(p.per.label,money.format(p.tot))}<div class="tx-s">${esc('GST to pay '+money.format(p.toPay)+' ('+money.format(p.sGst)+' − '+money.format(p.pGst)+') · income tax '+money.format(p.inc)+' · due '+p.per.due)}</div>${irdRows(p.tot,p.per.key,row)}</div>`),4,'period')+`<button type="button" class="btn link ird-add2" data-irdadd="${S.prev[0].per.key}">+ Add payment to IRD</button>`));
   /* profit and tax, straight from the Xero file (never worked out here) */
   if(X){const PL=X.profitAndLoss&&typeof X.profitAndLoss==='object'?X.profitAndLoss:{};
     const part=(k,title,g)=>{const o=PL[k]&&typeof PL[k]==='object'?PL[k]:null;const span=o&&o.from&&o.to?ymdS(o.from)+' '+String(o.from).slice(0,4)+' – '+ymdS(o.to)+' '+String(o.to).slice(0,4):'';
@@ -3299,7 +3344,7 @@ function xJobCard(cid,groups){if(!xData())return '';const have=new Set(groups.fi
   const L=(xIndex().byCid[cid]||[]).filter(o=>!have.has(o.key)).sort((a,b)=>String(b.invoiceDate).localeCompare(String(a.invoiceDate)));
   const row=(n,v,cls)=>`<div class="ow-r${cls?' '+cls:''}"><span class="ow-n">${esc(n)}</span><span class="ow-v plain">${esc(v)}</span></div>`;
   return xStampHtml()+(L.length?`<div class="owed jm xo"><div class="ow-h">Also in Xero for this job</div>`+foldRest(L.map(o=>`<div class="gst-i">${row(o.no+(o.invoiceDate?' · '+ymdS(o.invoiceDate)+' '+String(o.invoiceDate).slice(0,4):''),money.format(o.total),o.paid?'pd':'du')}<div class="tx-s">${esc(xStatus(o))}${o.by==='auto'||o.by==='manual'?` · <span class="xhow">${esc(o.by==='manual'?'linked by you':'matched by '+xWhy(o))}</span> <button type="button" class="btn link xch" data-xpick="${esc(o.key)}">Change</button>`:''}</div></div>`),3,'invoice')+'</div>':'');}
-window.__trTax={gstPeriod,taxYear,taxRate,setAside,gstRateX,gstCalc:now=>{const S=gstCalc(now);delete S.gstIn;S.exp=Object.assign({},S.exp,{list:S.exp.list.map(s=>s.no)});return S;},gstIn:(a,b,now)=>gstCalc(now).gstIn(a,b),
+window.__trTax={irdList,irdPaid,irdLeft,irdPeriods,gstPeriod,taxYear,taxRate,setAside,gstRateX,gstCalc:now=>{const S=gstCalc(now);delete S.gstIn;S.exp=Object.assign({},S.exp,{list:S.exp.list.map(s=>s.no)});return S;},gstIn:(a,b,now)=>gstCalc(now).gstIn(a,b),
   xIndex:()=>{const I=xIndex();return {list:I.list.map(o=>({no:o.no,cid:o.cid,by:o.by,paid:o.paid,sug:o.sug||null,why:o.why||[]})),unmatched:I.unmatched.map(o=>o.no),ignored:I.ignored.map(o=>o.no)};},xRefSim,xAddr,xLinks:()=>xLinks(),xNorm,xStamp,nextInvNo:()=>nextInvNo(),ymdPeriod:d=>{const p=gstPeriod(ymdT(d));return p.label+' | due '+p.due;},ymdTaxYear:d=>taxYear(ymdT(d)).label,invJobs:(n,c)=>invJobs(n,c),
   sales:now=>taxSales(now).map(s=>({src:s.src,no:s.no,cid:s.cid,paid:s.paid,t:s.t,gst:s.gst,net:s.net}))};
 function render(){xIdx=null;if(swBusy){swPending=true;return;}renderClock();renderToInvoice();renderTax();if(view==='clients'){renderClients();renderBackup();}if(view==='materials')renderMaterials();if(view==='jobs')renderJobs();if(view==='est')renderEst();if(view==='gst')renderGst();}
