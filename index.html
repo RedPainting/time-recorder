@@ -3053,8 +3053,8 @@ document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.clos
   requestAnimationFrame(()=>{const t=document.querySelector('[data-jtog="'+CSS.escape(cid+'|')+'"]');if(t){const y=t.getBoundingClientRect().top+window.scrollY-12;window.scrollTo(0,Math.max(0,y));}else window.scrollTo(0,0);});});
 window.__trToInvoice=()=>toInvoiceList().map(x=>Object.assign({},x,{age:ageTxt(x.first)}));
 /* ---------- Tax set-aside + GST tab. GST: two-monthly periods (Feb–Mar, Apr–May, Jun–Jul, Aug–Sep, Oct–Nov, Dec–Jan), counted by the PAID date
-   (payments basis); income tax year ends 30 April. Sales come from Xero (xero-invoices.json, read only) once it has been read, otherwise from this
-   app's own invoices. Purchases GST = 3/23 (GST rate / (1 + rate)) of each material amount. Unpaid invoices never count in totals. NZ dates. ---------- */
+   (invoice basis: by invoice date, paid or not); income tax year ends 30 April. Sales come from Xero (xero-invoices.json, read only) once it has been read, otherwise from this
+   app's own invoices. Purchases GST = 3/23 (GST rate / (1 + rate)) of each material amount. Unpaid invoices count (invoice basis). NZ dates. ---------- */
 const NZF=(()=>{try{return new Intl.DateTimeFormat('en-NZ',{timeZone:'Pacific/Auckland',year:'numeric',month:'numeric',day:'numeric'});}catch(e){return null;}})();
 function nzYMD(t){const d=new Date(t);if(NZF){try{const o={};NZF.formatToParts(d).forEach(p=>{o[p.type]=+p.value;});if(o.year&&o.month&&o.day)return {y:o.year,m:o.month-1,d:o.day};}catch(e){}}
   return {y:d.getFullYear(),m:d.getMonth(),d:d.getDate()};}
@@ -3195,22 +3195,27 @@ function xStampHtml(){const s=xStamp();return s?`<div class="xstamp${s.old?' old
 function gstRateX(){const g=(xData()||{}).gstSettings||{},r=g.gstRate==null||g.gstRate===''?NaN:+g.gstRate;return isFinite(r)&&r>0&&r<1?r:0.15;}
 function setAside(){const g=(xData()||{}).gstSettings||{},v=g.incomeTaxSetAsidePct==null||g.incomeTaxSetAsidePct===''?NaN:+g.incomeTaxSetAsidePct;
   return isFinite(v)&&v>=0&&v<=100?{rate:v,src:'xero'}:{rate:taxRate(),src:'app'};}
-/* every sale (paid by its paid date, unpaid as "not paid yet") and every purchase, the one calculation used by the GST tab, the Clock card and the invoice lines */
+/* every sale (counted by its invoice date, paid or not; unpaid ones also listed as "not paid yet") and every purchase, the one calculation used by the GST tab, the Clock card and the invoice lines */
 function taxSales(now){now=now||Date.now();const out=[];
-  if(xData())xIndex().list.forEach(o=>{const pt=ymdT(o.paidDate||o.invoiceDate);out.push({src:'xero',no:o.no,cid:o.cid,paid:o.paid,t:o.paid&&isFinite(pt)?pt:now,gst:o.gst,net:o.net,total:o.total,o});});
+  /* ti = the invoice date (invoice basis: GST is due for the period of the invoice date, paid or not). App invoices have no invoice date, so their last work day is used */
+  if(xData())xIndex().list.forEach(o=>{const pt=ymdT(o.paidDate||o.invoiceDate),it=ymdT(o.invoiceDate);out.push({src:'xero',no:o.no,cid:o.cid,paid:o.paid,t:o.paid&&isFinite(pt)?pt:now,ti:isFinite(it)?it:(isFinite(pt)?pt:now),gst:o.gst,net:o.net,total:o.total,o});});
   else Object.keys(state.clients).forEach(cid=>jobGroups(cid).forEach(x=>{if(x.inv==='')return;const paid=x.st==='paid';
-    out.push({src:'app',no:x.inv,cid,paid,t:paid?(x.paidAt||x.last):now,gst:r2(x.gst),net:r2(x.sub),total:r2(x.tot),x});}));
+    out.push({src:'app',no:x.inv,cid,paid,t:paid?(x.paidAt||x.last):now,ti:x.last||now,gst:r2(x.gst),net:r2(x.sub),total:r2(x.tot),x});}));
   return out;}
 function gstCalc(now){now=now||Date.now();const rate=gstRateX(),sa=setAside(),cur=gstPeriod(now),ty=taxYear(now),sales=taxSales(now);
-  const P={},TY={},blank=()=>({sGst:0,sNet:0,pGst:0,n:0,m:0});
+  const P={},TY={},blank=()=>({sGst:0,sNet:0,pGst:0,n:0,m:0,nu:0});
   const per=t=>{const p=gstPeriod(t);return P[p.key]||(P[p.key]=Object.assign({per:p},blank()));};
   const tyo=t=>{const y=taxYear(t);return TY[y.end]||(TY[y.end]=Object.assign({ty:y},blank()));};
   const exp=[];
-  sales.forEach(s=>{if(!s.paid){exp.push(s);return;}[per(s.t),tyo(s.t)].forEach(p=>{p.sGst+=s.gst;p.sNet+=s.net;p.n++;});});
+  /* invoice basis: every invoice (paid or not) counts in the period and tax year of its invoice date; unpaid ones are also listed under "Not paid yet" */
+  sales.forEach(s=>{if(!s.paid)exp.push(s);[per(s.ti),tyo(s.ti)].forEach(p=>{p.sGst+=s.gst;p.sNet+=s.net;p.n++;if(!s.paid)p.nu++;});});
   const purch=[];Object.values(state.materials).forEach(m=>{const a=+(m&&m.amount)||0;if(!a||!m.date)return;const g=r2(a*rate/(1+rate));purch.push({t:m.date,g});[per(m.date),tyo(m.date)].forEach(p=>{p.pGst+=g;p.m++;});});
   const XGP=xgPeriods();
   /* GST on purchases per period: the Xero costs where xero-gst-periods.json covers the period (app materials not added, so nothing counted twice), app materials otherwise */
-  const pSrc=p=>{if(!p.per||p.src)return;const x=XGP[p.per.key];p.matGst=r2(p.pGst);if(x&&x.pg!=null){p.src='xero';p.xg=x;p.pGst=x.pg;}else{p.src='app';if(x)p.xg=x;}};
+  const pSrc=p=>{if(!p.per||p.src)return;const x=XGP[p.per.key];p.matGst=r2(p.pGst);if(x&&x.pg!=null){p.src='xero';p.xg=x;p.pGst=x.pg;}else{p.src='app';if(x)p.xg=x;}
+    /* GST on sales: the Xero file's invoice-basis figure for the period when it gives one (its sales excl GST for income tax), cross-checked against the invoices */
+    p.invGst=r2(p.sGst);p.invNet=r2(p.sNet);p.sSrc=xData()?'xinv':'app';
+    if(x&&x.sGst!=null){p.sSrc='xero';p.sGst=x.sGst;if(x.sales!=null)p.sNet=x.sales;p.sDiff=xData()&&Math.abs(r2(p.invGst-x.sGst))>=1?r2(x.sGst-p.invGst):0;}};
   const fin=p=>{pSrc(p);p.sGst=r2(p.sGst);p.sNet=r2(p.sNet);p.pGst=r2(p.pGst);p.toPay=r2(p.sGst-p.pGst);p.inc=r2(p.sNet*sa.rate/100);p.tot=r2(p.toPay+p.inc);return p;};
   const c=fin(P[cur.key]||Object.assign({per:cur},blank()));
   const prev=Object.values(P).filter(p=>p.per.key<cur.key).sort((a,b)=>b.per.key-a.per.key).map(fin);
@@ -3219,7 +3224,7 @@ function gstCalc(now){now=now||Date.now();const rate=gstRateX(),sa=setAside(),cu
   const E={n:exp.length,gst:0,net:0,total:0,list:exp};exp.forEach(s=>{E.gst+=s.gst;E.net+=s.net;E.total+=s.total;});E.gst=r2(E.gst);E.net=r2(E.net);E.total=r2(E.total);E.inc=r2(E.net*sa.rate/100);
   /* GST to pay for any date range (paid sales and purchases dated in it), used next to the Xero profit figures */
   const gstIn=(a,b)=>{const A=ymdT(a),B=ymdT(b);if(!isFinite(A)||!isFinite(B))return null;let g=0;const inR=t=>{const o=nzYMD(t),u=Date.UTC(o.y,o.m,o.d);return u>=A&&u<=B;};
-    sales.forEach(s=>{if(s.paid&&inR(s.t))g+=s.gst;});purch.forEach(p=>{if(inR(p.t))g-=p.g;});return r2(g);};
+    sales.forEach(s=>{if(inR(s.ti))g+=s.gst;});purch.forEach(p=>{if(inR(p.t))g-=p.g;});return r2(g);};
   return {now,cur:c,prev,exp:E,ty,thisTY,lastTY,tys,rate:sa.rate,rateSrc:sa.src,gstRate:rate,src:xData()?'xero':'app',any:sales.length>0,gstIn,xg:Object.keys(XGP).length>0};}
 /* ----- payments to IRD: the user's own record only (saved in TimeRecorderBot data, in backups and sync); nothing is sent to IRD or Xero ----- */
 const IRD_FOR={gst:'GST',inc:'Income tax & ACC',oth:'Other'};
@@ -3257,13 +3262,13 @@ document.addEventListener('click',ev=>{const t=ev.target.closest&&ev.target.clos
 function taxBlock(x){if(x.inv==='')return '';const sa=setAside(),X=xData();let paid,gst,net,t;
   if(X){const o=x.inv!=='~paid'&&xIndex().byNo[invKey(x.inv)];
     if(!o)return `<div class="txb tx-exp"><div class="jt">Tax set-aside</div><div class="ln tx-p">Not in the Xero data, so not counted on the GST tab.</div></div>`;
-    paid=o.paid;gst=o.gst;net=o.net;const pt=ymdT(o.paidDate||o.invoiceDate);t=paid&&isFinite(pt)?pt:Date.now();}
-  else{paid=x.st==='paid';gst=r2(x.gst);net=r2(x.sub);t=paid?(x.paidAt||x.last):Date.now();}
+    paid=o.paid;gst=o.gst;net=o.net;const it=ymdT(o.invoiceDate),pt=ymdT(o.paidDate);t=isFinite(it)?it:isFinite(pt)?pt:Date.now();}
+  else{paid=x.st==='paid';gst=r2(x.gst);net=r2(x.sub);t=x.last||Date.now();}
   const inc=r2(net*sa.rate/100),tot=r2(gst+inc),per=gstPeriod(t),ty=taxYear(t),exp=!paid;
-  return `<div class="txb${exp?' tx-exp':''}"><div class="jt">${exp?'Tax set-aside, expected (not paid yet)':'Tax set-aside'}</div>`
+  return `<div class="txb${exp?' tx-exp':''}"><div class="jt">${exp?'Tax set-aside (not paid yet)':'Tax set-aside'}</div>`
     +`<div class="ln">GST | ${esc(money.format(gst))}</div><div class="ln">Income tax ${esc(pct(sa.rate))} of ${esc(money.format(net))} | ${esc(money.format(inc))}</div>`
-    +`<div class="ln"><b>${exp?'Would set aside':'Set aside'} | ${esc(money.format(tot))}</b></div>`
-    +`<div class="ln tx-p">${exp?'GST period if paid now':'GST period'}: ${esc(per.label)} (due ${esc(per.due)})</div>`
+    +`<div class="ln"><b>Set aside | ${esc(money.format(tot))}</b></div>`
+    +`<div class="ln tx-p">GST period (invoice date): ${esc(per.label)} (due ${esc(per.due)})</div>`+(exp?`<div class="ln tx-p">GST is due on this even if unpaid.</div>`:'')
     +`<div class="ln tx-p">Income tax year: ${esc(ty.label)}</div></div>`;}
 /* Clock: one line with this period's total to put aside; tap opens the GST tab */
 function renderTax(){const el=$('#tx-card');if(!el)return;const S=gstCalc();
@@ -3286,11 +3291,10 @@ function purRows(p,row){
   const span=(x.from?ymdS(x.from):'')+(x.to?' – '+ymdS(x.to)+(x.inProgress?' (so far)':''):'');
   return row('GST on purchases','− '+money.format(p.pGst))
     +`<div class="tx-s xg-src">${esc((rt?rt+' of ':'GST on ')+cost+' costs in Xero'+(x.how==='rate'?' (worked out at the rate in the Xero file)':'')+(span?' · '+span:''))}</div>`
-    +`<div class="tx-s xg-src">${esc('Cost of sales '+(x.cos!=null?money.format(x.cos):DASH)+' + expenses '+(x.ex!=null?money.format(x.ex):DASH)+'. Your materials here ('+money.format(p.matGst)+' GST) are not added, as Xero already has them.')}</div>`;}
-/* Xero's own GST figures for the period, as a check (the app keeps its own GST on sales: paid invoices by paid date) */
-function xgCheck(p){const x=p.xg;if(!x||(x.sGst==null&&x.toPay==null))return '';
-  const n=xgNote();return `<div class="tx-s xg-chk">${esc('Xero check (by invoice date, incl. unpaid): GST on sales '+(x.sGst!=null?money.format(x.sGst):DASH)+' · GST to pay '+(x.toPay!=null?money.format(x.toPay):DASH))}</div>`
-    +(n&&p.src==='xero'?`<div class="tx-s xg-chk">${esc(n)}</div>`:'');}
+    +`<div class="tx-s xg-src">${esc('Cost of sales '+(x.cos!=null?money.format(x.cos):DASH)+' + expenses '+(x.ex!=null?money.format(x.ex):DASH)+'. Your materials here ('+money.format(p.matGst)+' GST) are not added, as Xero already has them.')}</div>`+(xgNote()?`<div class="tx-s xg-src">${esc(xgNote())}</div>`:'');}
+/* where "GST on sales" comes from (invoice basis), plus a tiny note only when the Xero invoices add up to something different */
+function salesNote(p){const d=p.sSrc==='xero'?'Xero, invoice basis: every invoice dated in the period, paid or not':p.sSrc==='xinv'?'Xero invoices dated in the period, paid or not':'Invoices in this app for work in the period, paid or not';
+  return `<div class="tx-s xg-src s-src">${esc(d+(p.sDiff?' · the Xero invoices add up to '+money.format(p.invGst)+' GST ('+money.format(Math.abs(p.sDiff))+(p.sDiff>0?' less':' more')+')':''))}</div>`;}
 function pnlVal(o,k,kind){const v=o&&o[k];if(v==null||v===''||!isFinite(+v))return DASH;return kind==='pct'?pct(+v):money.format(+v);}
 let gfOpen={};try{gfOpen=JSON.parse(localStorage.getItem(LS+'.gstOpen')||'{}')||{};}catch(e){gfOpen={};}
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-gftog]');if(!b)return;const k=b.dataset.gftog;if(gfOpen[k])delete gfOpen[k];else gfOpen[k]=1;try{localStorage.setItem(LS+'.gstOpen',JSON.stringify(gfOpen));}catch(e){}renderGst();});
@@ -3313,26 +3317,26 @@ function renderGst(){const out=$('#gst-out');if(!out)return;const S=gstCalc(),X=
       return `<div class="gt-s gt-ird">${esc('Paid to IRD '+money.format(r.paid)+' · '+(r.full?'Paid in full':'still to put aside '+money.format(r.left)))}</div>`;})()}<div class="gt-d">${esc('GST period '+c.per.span+' · due '+c.per.due)}</div></div>`);
   if(S0)L.push(S0);
   L.push(fold('det','This period details',(neg?'Refund ':'GST ')+money.format(neg?-c.toPay:c.toPay),``
-    +row('GST on sales',money.format(c.sGst))+purRows(c,row)
-    +row(neg?'GST refund':'GST to pay',money.format(neg?-c.toPay:c.toPay),'sep big')+xgCheck(c)
+    +row('GST on sales',money.format(c.sGst))+salesNote(c)+purRows(c,row)
+    +row(neg?'GST refund':'GST to pay',money.format(neg?-c.toPay:c.toPay),'sep big')
     +row('Income tax set-aside ('+pct(S.rate)+')',money.format(c.inc))
     +row('Total to put aside',money.format(c.tot),'sep big')
-    +`<div class="tx-s">${esc(c.per.from+' – '+c.per.to+' · '+(c.n?c.n+' paid invoice'+(c.n>1?'s':'')+', '+money.format(c.sNet)+' excl GST':'nothing paid yet')+' · GST return and payment due '+c.per.due)}</div>`+irdRows(c.tot,c.per.key,row)+`<button type="button" class="btn ird-add" data-irdadd="${c.per.key}">+ Add payment to IRD</button>`,'gst-c'));
+    +`<div class="tx-s">${esc(c.per.from+' – '+c.per.to+' · '+(c.n?c.n+' invoice'+(c.n>1?'s':'')+(c.nu?' ('+c.nu+' not paid yet)':'')+', '+money.format(c.sNet)+' excl GST':'no invoices yet')+' · GST return and payment due '+c.per.due)}</div>`+irdRows(c.tot,c.per.key,row)+`<button type="button" class="btn ird-add" data-irdadd="${c.per.key}">+ Add payment to IRD</button>`,'gst-c'));
   /* not paid yet */
   if(S.exp.n)L.push(fold('exp','Not paid yet · '+S.exp.n,money.format(r2(S.exp.list.reduce((t,s)=>t+(+s.total||0),0))),``
     +foldRest(S.exp.list.map(s=>{const nm=s.cid&&state.clients[s.cid]?state.clients[s.cid].name:(s.o&&(s.o.ref||s.o.contact))||'';
       return `<div class="gst-i">${row(s.no+(nm?' · '+nm:''),money.format(s.total))}${s.o&&s.o.dueDate?`<div class="tx-s">${esc('due '+ymdS(s.o.dueDate))}</div>`:''}</div>`;}),3,'invoice')
-    +`<div class="tx-s">${esc('If paid now: GST '+money.format(S.exp.gst)+' · income tax '+money.format(S.exp.inc))}</div><div class="tx-s">Not counted until paid.</div>`,'tx-exp'));
+    +`<div class="tx-s">${esc('GST '+money.format(S.exp.gst)+' · income tax '+money.format(S.exp.inc))}</div><div class="tx-s">GST is due on these even if unpaid. Already counted in the period of their invoice date.</div>`,'tx-exp'));
   /* tax year subtotal */
   {const y=S.thisTY,ly=S.lastTY;
     L.push(fold('ty','Tax year so far',money.format(y.tot),`<div class="tx-s">${esc(y.ty.label)}</div>`
       +row('GST on sales',money.format(y.sGst))+row('GST on purchases'+(S.xg?' (app materials, 3/23)':''),'− '+money.format(y.pGst))+row('GST to pay',money.format(y.toPay),'sep')
       +row('Income tax set-aside',money.format(y.inc))+row('Total to put aside',money.format(y.tot),'sep big')
       +(ly?row('Last tax year (to 30 Apr '+ly.ty.end+')',money.format(ly.tot),'sep')+`<div class="tx-s">${esc('GST to pay '+money.format(ly.toPay)+' · income tax set-aside '+money.format(ly.inc))}</div>`:'')
-      +(S.xg?`<div class="tx-s">The tax year is counted by date, so its GST on purchases uses your materials. The GST periods use the Xero costs where the Xero file has them.</div>`:'')));}
+      +(S.xg?`<div class="tx-s">Sales: every invoice dated in the tax year, paid or not. The tax year is counted by date, so its GST on purchases uses your materials. The GST periods use the Xero figures where the Xero file has them.</div>`:'')));}
   /* earlier periods */
   if(S.prev.length)L.push(fold('prev','Earlier periods',S.prev.length+' period'+(S.prev.length>1?'s':''),``
-    +foldRest(S.prev.map(p=>`<div class="gst-i">${row(p.per.label,money.format(p.tot))}<div class="tx-s">${esc('GST to pay '+money.format(p.toPay)+' ('+money.format(p.sGst)+' − '+money.format(p.pGst)+') · income tax '+money.format(p.inc)+' · due '+p.per.due)}</div>${S.xg?`<div class="tx-s xg-src">${esc(p.src==='xero'?'Purchases: Xero costs'+(p.xg.costs!=null?' '+money.format(p.xg.costs):'')+(p.xg.toPay!=null?' · Xero check: GST to pay '+money.format(p.xg.toPay):''):'Purchases: your materials (3/23) · not in the Xero file')}</div>`:''}${irdRows(p.tot,p.per.key,row)}</div>`),4,'period')+`<button type="button" class="btn link ird-add2" data-irdadd="${S.prev[0].per.key}">+ Add payment to IRD</button>`));
+    +foldRest(S.prev.map(p=>`<div class="gst-i">${row(p.per.label,money.format(p.tot))}<div class="tx-s">${esc('GST to pay '+money.format(p.toPay)+' ('+money.format(p.sGst)+' − '+money.format(p.pGst)+') · income tax '+money.format(p.inc)+' · due '+p.per.due)}</div>${S.xg?`<div class="tx-s xg-src">${esc(p.src==='xero'?'Purchases: Xero costs'+(p.xg.costs!=null?' '+money.format(p.xg.costs):'')+(p.sDiff?' · Xero invoices add up to '+money.format(p.invGst)+' GST':''):'Purchases: your materials (3/23) · not in the Xero file')}</div>`:''}${irdRows(p.tot,p.per.key,row)}</div>`),4,'period')+`<button type="button" class="btn link ird-add2" data-irdadd="${S.prev[0].per.key}">+ Add payment to IRD</button>`));
   /* profit and tax, straight from the Xero file (never worked out here) */
   if(X){const PL=X.profitAndLoss&&typeof X.profitAndLoss==='object'?X.profitAndLoss:{};
     const part=(k,title,g)=>{const o=PL[k]&&typeof PL[k]==='object'?PL[k]:null;const span=o&&o.from&&o.to?ymdS(o.from)+' '+String(o.from).slice(0,4)+' – '+ymdS(o.to)+' '+String(o.to).slice(0,4):'';
@@ -3362,7 +3366,7 @@ function renderGst(){const out=$('#gst-out');if(!out)return;const S=gstCalc(),X=
       const B=Object.entries(n).filter(([,v])=>v.n>=2).sort((a,b)=>b[1].n-a[1].n);return B.length?`<div class="xbulk"><div class="tx-s">Xero contacts with no job in this app:</div><div class="xact">${B.map(([k,v])=>`<button type="button" class="btn link mute" data-xign-all="${esc(k)}">${esc('Not jobs here: all '+v.n+' from '+v.c)}</button>`).join('')}</div></div>`:'';})()
     +(IG.length?`<details class="xig"><summary>${esc(IG.length+' marked not a job here')}</summary>${IG.map(o=>`<div class="gst-i">${row(o.no+' · '+(o.ref||o.contact||'no reference'),money.format(o.total))}<div class="xact"><button type="button" class="btn link" data-xunign="${esc(o.key)}">Put back</button></div></div>`).join('')}</details>`:'')
     +`<div class="tx-s">Matched by invoice number, the Xero reference (the job address), or the Xero contact with the amount and work dates. These still count in the GST numbers above.</div>`,'xum'));}
-  L.push(fold('rate','Set-aside rate',pct(S.rate),`<div class="tx-s">${esc(S.rateSrc==='xero'?'Income tax set-aside '+pct(S.rate)+' from the Xero data. Your own rate '+pct(taxRate())+' is used when it has none.':'Income tax set-aside rate '+pct(S.rate)+' of each paid invoice (excl GST).')}</div><button type="button" class="btn link tx-rate" data-txrate>Change</button>`));
+  L.push(fold('rate','Set-aside rate',pct(S.rate),`<div class="tx-s">${esc(S.rateSrc==='xero'?'Income tax set-aside '+pct(S.rate)+' from the Xero data. Your own rate '+pct(taxRate())+' is used when it has none.':'Income tax set-aside rate '+pct(S.rate)+' of each invoice (excl GST).')}</div><button type="button" class="btn link tx-rate" data-txrate>Change</button>`));
   out.innerHTML=L.join('');}
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-xref]');if(!b||xBusy||b.disabled)return;const D=window.__trDrive;
   if(!D||!D.readXero||!(D.connected&&D.connected())){xRes={t:'Connect Google Drive first: Client/Jobs → Manage → Backup. Then tap Update again.',err:true,bk:true};renderGst();return;}
@@ -3375,7 +3379,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.clos
    e=>{xBusy=false;xRes={t:xErrTxt((e&&e.code)||xErr||'error'),err:true};render();});});
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-xopenbk]');if(!b)return;xRes=null;window.__trOpenBackup&&window.__trOpenBackup();});
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-txrate]');if(!b)return;
-  openSheet(`<h3>Income tax rate</h3><p class="hint">The part of each paid invoice (excl GST) to put aside for income tax. Saved with your data and backups.${xData()&&setAside().src==='xero'?' The Xero data has its own rate ('+esc(pct(setAside().rate))+'), which is used while it is there.':''}</p>
+  openSheet(`<h3>Income tax rate</h3><p class="hint">The part of each invoice (excl GST) to put aside for income tax. Saved with your data and backups.${xData()&&setAside().src==='xero'?' The Xero data has its own rate ('+esc(pct(setAside().rate))+'), which is used while it is there.':''}</p>
     <div class="field"><label for="tx-r">Rate (%)</label><input id="tx-r" class="input" type="number" inputmode="decimal" step="0.5" min="0" max="100" value="${esc(String(taxRate()))}"></div>
     <div class="btns"><button class="btn primary" id="tx-save">Save</button><button class="btn" id="tx-x">Cancel</button></div>`);
   $('#tx-x').addEventListener('click',closeSheet);
