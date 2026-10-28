@@ -617,6 +617,8 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
 #tx-card.open .ti-c{transform:rotate(-135deg) translateY(-1px)}
 #tx-card .tx-go{width:7px;height:7px;border-right:2px solid var(--muted);border-top:2px solid var(--muted);transform:rotate(45deg)}
 #tx-card .tx-one{margin:-6px 0 0;padding:0 0 10px}
+#tx-card .tx-one:not(.tx-per){padding-bottom:2px}
+#tx-card .tx-per{margin:0;padding:0 0 10px;font-size:12px}
 #tx-card .tx-h{cursor:pointer}
 .xstamp{font-size:13px;color:var(--muted)}
 .xstamp.old{color:var(--warn)}
@@ -3045,7 +3047,7 @@ function gstPeriod(t){const {y,m}=nzYMD(t);let eM,eY=y;if(m===11){eM=0;eY=y+1;}e
   const due=eM===2?{y:eY,m:4,d:7}:eM===10?{y:eY+1,m:0,d:15}:{y:eY,m:eM+1,d:28};
   const fd=o=>o.d+' '+MON[o.m]+' '+o.y;
   return {key:eY*100+eM,sY,sM,eY,eM,label:sY===eY?MON[sM]+'–'+MON[eM]+' '+eY:MON[sM]+' '+sY+'–'+MON[eM]+' '+eY,
-    from:fd({y:sY,m:sM,d:1}),to:fd({y:eY,m:eM,d:MDAYS(eY,eM)}),due:fd(due),dueY:due.y,dueM:due.m,dueD:due.d};}
+    from:fd({y:sY,m:sM,d:1}),to:fd({y:eY,m:eM,d:MDAYS(eY,eM)}),span:(sY===eY?'1 '+MON[sM]:'1 '+MON[sM]+' '+sY)+' – '+fd({y:eY,m:eM,d:MDAYS(eY,eM)}),due:fd(due),dueY:due.y,dueM:due.m,dueD:due.d};}
 function taxYear(t){const {y,m}=nzYMD(t);const e=m>=4?y+1:y;return {end:e,label:'1 May '+(e-1)+' – 30 Apr '+e,short:'year to 30 Apr '+e};}
 function taxRate(){const t=state.meta.tax;const r=t&&t.rate!==''&&t.rate!=null?+t.rate:NaN;return isFinite(r)&&r>=0&&r<=100?r:25;}
 const pct=r=>(Math.round(r*100)/100)+'%';
@@ -3196,8 +3198,9 @@ function taxBlock(x){if(x.inv==='')return '';const sa=setAside(),X=xData();let p
 function renderTax(){const el=$('#tx-card');if(!el)return;const S=gstCalc();
   if(!S.any){el.hidden=true;el.innerHTML='';return;}
   el.hidden=false;el.className='owed jm tx';
-  el.innerHTML=`<button type="button" class="ow-h tx-h" data-txgo><span class="tx-l">Tax set-aside · ${esc(S.cur.per.label)}</span><span class="tx-t">${esc(money.format(S.cur.tot))}<span class="tx-go" aria-hidden="true"></span></span></button>`
-    +`<div class="tx-s tx-one">${esc('GST to pay '+money.format(S.cur.toPay)+' · income tax '+money.format(S.cur.inc)+' ('+pct(S.rate)+')')}</div>`;}
+  el.innerHTML=`<button type="button" class="ow-h tx-h" data-txgo><span class="tx-l">Tax set-aside</span><span class="tx-t">${esc(money.format(S.cur.tot))}<span class="tx-go" aria-hidden="true"></span></span></button>`
+    +`<div class="tx-s tx-one">${esc('GST to pay '+money.format(S.cur.toPay)+' · income tax '+money.format(S.cur.inc)+' ('+pct(S.rate)+')')}</div>`
+    +`<div class="tx-s tx-one tx-per">${esc('GST period '+S.cur.per.span+' · due '+S.cur.per.due)}</div>`;}
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-txgo]');if(!b)return;show('gst');});
 /* ----- GST tab ----- */
 const DASH='—';
@@ -3219,7 +3222,7 @@ function renderGst(){const out=$('#gst-out');if(!out)return;const S=gstCalc(),X=
   /* this period */
   const c=S.cur,neg=c.toPay<0;
   L.push(`<div class="owed jm gst-top"><div class="gt-p">${esc(c.per.label)} · now</div><div class="gt-l">Put aside</div><div class="gt-v">${esc(money.format(c.tot))}</div>`
-    +`<div class="gt-s">${esc((neg?'GST refund ':'GST to pay ')+money.format(neg?-c.toPay:c.toPay)+' · Income tax '+money.format(c.inc))}</div><div class="gt-d">${esc('Due '+c.per.due)}</div></div>`);
+    +`<div class="gt-s">${esc((neg?'GST refund ':'GST to pay ')+money.format(neg?-c.toPay:c.toPay)+' · Income tax '+money.format(c.inc))}</div><div class="gt-d">${esc('GST period '+c.per.span+' · due '+c.per.due)}</div></div>`);
   if(S0)L.push(S0);
   L.push(fold('det','This period details',(neg?'Refund ':'GST ')+money.format(neg?-c.toPay:c.toPay),``
     +row('GST on sales',money.format(c.sGst))+row('GST on purchases (3/23 of '+c.m+' material'+(c.m===1?'':'s')+')','− '+money.format(c.pGst))
