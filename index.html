@@ -645,6 +645,18 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
 #v-gst .gt-ird{color:var(--muted)}
 #tx-card .tx-ird{margin:0;padding:0 0 2px}
 #v-gst .gst-up{display:flex;flex-direction:column;gap:4px}
+#rf-card{display:flex;flex-direction:column;gap:4px;margin:0 0 10px}
+#rf-card .rf-row{display:flex;align-items:center;gap:10px}
+#rf-card .rf-b{flex:none;min-height:40px;padding:6px 16px;font-size:15px;font-weight:600;border-radius:12px;background:var(--surface);border:1px solid var(--accent);color:var(--accent)}
+#rf-card .rf-b:disabled{opacity:1;color:var(--muted);border-color:var(--line)}
+#rf-card .rf-c{font-size:12px;line-height:1.35;color:var(--muted);min-width:0}
+#rf-card .rf-m,#v-gst .rf-g{font-size:12px;color:var(--muted);padding:0 2px}
+#rf-card .rf-m{color:var(--ink);font-size:13px}
+#rf-card .rf-m.err{color:var(--warn)}
+#rf-card .rf-m .xbk{padding:0;min-height:0;font-size:13px;display:inline}
+.sf-j{display:flex;flex-direction:column;gap:2px;margin:4px 0 6px}
+.ird-i.ird-x{cursor:default}
+.rf-bk{display:flex;flex-direction:column;gap:6px;margin-top:10px}
 #v-gst .xupd{width:100%;min-height:48px;font-size:16px;font-weight:600;border-radius:14px;background:var(--surface);border:1px solid var(--accent);color:var(--accent)}
 #v-gst .xupd:disabled{opacity:1;color:var(--muted);border-color:var(--line)}
 #v-gst .gst-up .xstamp{padding:0 2px}
@@ -704,6 +716,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
 
   <!-- CLOCK -->
   <section class="view" id="v-clock">
+    <div class="rf" id="rf-card"></div>
     <div class="owed ti" id="ti-card" hidden></div>
     <div class="owed tx" id="tx-card" hidden></div>
     <div class="clock" id="clock">
@@ -1076,8 +1089,10 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   var SHARED='Timetracker shared data',XFILE='xero-invoices.json',XGFILE='xero-gst-periods.json';
   var SHARED_SHA='dbaa0aeb1fea486a04b457c5f1c933c6ca0ac29cd03c1d23c85f040d68012488'; /* SHA-256 of that folder's id: picks it by id without writing the id here */
   var xids=lsJ('xids')||{};
-  function isShared(id){return !!id&&xids[id]===1;}
-  function touchesShared(url,body){var b=typeof body==='string'?body:'';for(var id in xids){if(String(url).indexOf(id)>=0||(b&&b.indexOf(id)>=0))return true;}return false;}
+  function isShared(id){return !!id&&(xids[id]===1||(typeof sfids==='object'&&sfids&&sfids[id]===1));}
+  function touchesShared(url,body){var b=typeof body==='string'?body:'';for(var id in xids){if(String(url).indexOf(id)>=0||(b&&b.indexOf(id)>=0))return true;}
+    var m=/\/files\/([^/?]+)/.exec(String(url));if(m&&isShared(decodeURIComponent(m[1])))return true;
+    if(sfids)for(var id2 in sfids){if(String(url).indexOf(id2)>=0)return true;}return false;}
   function sharedFolder(){var u=API+'?spaces=drive&fields='+encodeURIComponent('files(id,name,mimeType,parents,trashed)')+'&pageSize=10&q='+encodeURIComponent("name = '"+q(SHARED)+"' and mimeType = '"+FOLDER+"' and trashed = false and 'root' in parents");
     return api('GET',u).then(J).then(function(r){var fs=(r.files||[]).filter(function(x){return x&&!x.trashed&&x.mimeType===FOLDER;});if(!fs.length)return null;
       return Promise.all(fs.map(function(x){return sha(x.id);})).then(function(h){var i=h.indexOf(SHARED_SHA);return fs[i>=0?i:0];});});}
@@ -1107,6 +1122,70 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
           .catch(function(){}).then(function(){return d;});})
       .catch(function(e){xP=null;xAt=Date.now();A('__trXeroErr',[(e&&e.code)||'error',(e&&e.message)||'']);throw e;});
     return xP;}
+
+  /* ---------- READ ONLY: Refresh from "Timetracker shared data" (TimeRecorderClaude saves a full copy of its data there on every backup).
+     GET requests only: README.txt, timetracker-data.json, the two Xero files, and a list (names and links only) of the files in
+     Clients/Jobs/<address>/Receipts, Invoices and Floorplan & photos and the top Receipts and Invoices folders. Every folder and file seen
+     there is remembered as read only (xids / sfids), so api() refuses any non-GET request naming it and check() refuses its id.
+     Nothing is copied or downloaded into TimeRecorderBot; the receipts stay where they are and the app links to them. */
+  var DFILE='timetracker-data.json',RFILE='README.txt',sfids=lsJ('sfids')||{},sfT=null;
+  function markShared(f){if(!f||!f.id)return;var isF=f.mimeType===FOLDER;
+    if(isF||f.name===DFILE||f.name===RFILE||f.name===XFILE||f.name===XGFILE){if(!xids[f.id]){xids[f.id]=1;lsSet('xids',JSON.stringify(xids));}}
+    else if(!sfids[f.id]){sfids[f.id]=1;clearTimeout(sfT);sfT=setTimeout(function(){lsSet('sfids',JSON.stringify(sfids));},300);}}
+  var SFIELDS='nextPageToken,files(id,name,mimeType,modifiedTime,size,webViewLink,parents,trashed)';
+  function listShared(qq){var acc=[];
+    function page(tk){var u=API+'?spaces=drive&fields='+encodeURIComponent(SFIELDS)+'&pageSize=1000&q='+encodeURIComponent(qq)+(tk?'&pageToken='+encodeURIComponent(tk):'');
+      return api('GET',u).then(J).then(function(r){(r.files||[]).forEach(function(f){if(f&&!f.trashed){markShared(f);acc.push(f);}});return r.nextPageToken&&acc.length<20000?page(r.nextPageToken):acc;});}
+    return page(null);}
+  function inAny(ids){return '('+ids.map(function(id){return "'"+q(id)+"' in parents";}).join(' or ')+') and trashed = false';}
+  function listIn(ids){var all=[],p=Promise.resolve();for(var i=0;i<ids.length;i+=20)(function(ch){p=p.then(function(){return listShared(inAny(ch)).then(function(fs){all.push.apply(all,fs);});});})(ids.slice(i,i+20));return p.then(function(){return all;});}
+  function getText(f){return api('GET',API+'/'+encodeURIComponent(f.id)+'?alt=media').then(function(r){return r.text();});}
+  function linkOf(f){return f.webViewLink||(f.mimeType===FOLDER?'https://drive.google.com/drive/folders/'+f.id:'https://drive.google.com/file/d/'+f.id+'/view');}
+  /* the list of shared files: path ("Clients/Jobs/<address>/Receipts/<file>") -> id, link; metadata only */
+  function sharedIndex(top){var cj=top.filter(function(f){return f.mimeType===FOLDER&&f.name==='Clients/Jobs';})[0];
+    var tops=top.filter(function(f){return f.mimeType===FOLDER&&(f.name==='Receipts'||f.name==='Invoices');});
+    var idx={at:Date.now(),jobs:{},files:{},n:0},where={};
+    function addFile(f,path){idx.files[path.toLowerCase()]={id:f.id,link:linkOf(f),name:f.name,type:f.mimeType||'',mt:f.modifiedTime||''};idx.n++;}
+    tops.forEach(function(f){where[f.id]={path:f.name,top:true};});
+    var addr=cj?listShared("'"+q(cj.id)+"' in parents and trashed = false"):Promise.resolve([]);
+    return addr.then(function(as){var aids=[];
+      as.forEach(function(a){if(a.mimeType!==FOLDER){addFile(a,'Clients/Jobs/'+a.name);return;}aids.push(a.id);idx.jobs[a.name.toLowerCase()]={name:a.name,id:a.id,link:linkOf(a),subs:{}};where[a.id]={path:'Clients/Jobs/'+a.name,job:a.name.toLowerCase()};});
+      return listIn(aids);}).then(function(subs){var sids=Object.keys(where).filter(function(id){return where[id].top;});
+      subs.forEach(function(s){var p=(s.parents||[]).map(function(x){return where[x];}).filter(Boolean)[0];if(!p)return;
+        if(s.mimeType!==FOLDER){addFile(s,p.path+'/'+s.name);return;}
+        idx.jobs[p.job].subs[s.name]={id:s.id,link:linkOf(s),n:0};where[s.id]={path:p.path+'/'+s.name,job:p.job,sub:s.name};sids.push(s.id);});
+      return listIn(sids);}).then(function(fs){fs.forEach(function(f){var p=(f.parents||[]).map(function(x){return where[x];}).filter(Boolean)[0];if(!p||f.mimeType===FOLDER)return;
+        addFile(f,p.path+'/'+f.name);if(p.job&&p.sub&&idx.jobs[p.job].subs[p.sub])idx.jobs[p.job].subs[p.sub].n++;});
+      return idx;});}
+  /* o.last = the modified times of the 3 files at the last refresh; o.force = a tap (always read the files again);
+     o.index(changed) -> true when the list of receipts/invoices/photos should be read again */
+  var shP=null;
+  function readShared(o){o=o||{};if(shP)return shP;
+    if(!READY||!connected())return Promise.reject(err('server_not_connected'));
+    if(navigator.onLine===false)return Promise.reject(err('server_unavailable','offline'));
+    var res={files:{},sig:{},readme:null,data:null,xero:null,xgst:null,index:null,changed:false};
+    shP=getToken().then(sharedFolder).then(function(fo){if(!fo)throw err('not_found','no "'+SHARED+'" folder in My Drive');markShared(fo);res.folder={id:fo.id,link:linkOf(fo)};
+        return listShared("'"+q(fo.id)+"' in parents and trashed = false");})
+      .then(function(top){res.top=top.length;
+        var by=function(n){return top.filter(function(f){return f.name===n&&f.mimeType!==FOLDER;}).sort(function(a,b){return String(b.modifiedTime).localeCompare(String(a.modifiedTime));})[0]||null;};
+        var rd=by(RFILE),df=by(DFILE),xf=by(XFILE),gf=by(XGFILE),last=o.last||{};
+        res.files={readme:rd,data:df,xero:xf,xgst:gf};res.sig={d:df?df.modifiedTime||df.id:'',x:xf?xf.modifiedTime||xf.id:'',g:gf?gf.modifiedTime||gf.id:''};
+        res.changed=res.sig.d!==last.d||res.sig.x!==last.x||res.sig.g!==last.g;
+        var p=Promise.resolve();
+        /* 1. README.txt first (it explains the layout); kept on this phone, read again only when it changes */
+        if(rd)p=p.then(function(){var at=lsGet('readmeAt');if(at===String(rd.modifiedTime)&&lsGet('readme')){res.readme=lsGet('readme');return;}
+          return getText(rd).then(function(t){res.readme=String(t||'');try{lsSet('readme',res.readme.slice(0,30000));lsSet('readmeAt',String(rd.modifiedTime||''));}catch(e){}},function(){res.readme=null;});});
+        /* 2. the data and Xero files, only when they changed (or on a tap) */
+        var want=function(f,k){return f&&(o.force||res.sig[k]!==last[k]||(o.need&&o.need[k]));};
+        if(want(df,'d'))p=p.then(function(){return getText(df).then(function(t){try{res.data=JSON.parse(t);}catch(e){throw err('bad_data',DFILE+' could not be read (not valid JSON)');}});});
+        if(want(xf,'x'))p=p.then(function(){return getText(xf).then(function(t){try{res.xero=JSON.parse(t);}catch(e){res.xeroBad=true;}});});
+        if(want(gf,'g'))p=p.then(function(){return getText(gf).then(function(t){try{res.xgst=JSON.parse(t);}catch(e){res.xgst=null;}},function(){});});
+        /* 3. links to the receipts, invoices and photos (names and links only) */
+        p=p.then(function(){if(!o.index||!o.index(res.changed))return;return sharedIndex(top).then(function(ix){res.index=ix;});});
+        return p;})
+      .then(function(){shP=null;return res;},function(e){shP=null;throw e;});
+    return shP;}
+  function idle(){return new Promise(function(r){(function w(){if(!syncing)r();else setTimeout(w,250);})();});}
 
   /* ---------- your data: one file (TimeRecorderBot → App → TimeRecorderBot data.json), kept in step with this phone ---------- */
   var applying=false,coll=null,handler=null,pendingShown=false,syncing=false,again=false,pushT=null,lastOk=+lsGet('lastok')||0,lastErr='';
@@ -1229,7 +1308,7 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
   function emitIf(){if(handler&&!pendingShown&&dirty())emit(true);else ui();}
   /* receipts/photos that had to stay on the phone (offline) move to Drive once it answers again */
   var lastMove=0;
-  function afterSync(){readXero(false).catch(function(){});var A=window.__trApp;if(!A||!A.hasLocalFiles||!A.hasLocalFiles())return;if(Date.now()-lastMove<10*60000)return;lastMove=Date.now();
+  function afterSync(){if(typeof window.__trRefreshAuto==='function')setTimeout(function(){try{window.__trRefreshAuto();}catch(e){}},0);var A=window.__trApp;if(!A||!A.hasLocalFiles||!A.hasLocalFiles())return;if(Date.now()-lastMove<10*60000)return;lastMove=Date.now();
     setTimeout(function(){try{A.moveLocalFiles();}catch(e){}},2000);}
   var collection={
     onSnapshot:function(fn){handler=fn;sync().then(function(){if(!lastOk||lastErr)emit(dirty());});return function(){handler=null;};},
@@ -1243,7 +1322,9 @@ nav.tabs button .ti-badge{position:absolute;top:4px;left:50%;margin-left:6px;z-i
     db:{collection:function(){coll=collection;return coll;}},
     user:{id:function(){return onP.then(function(){return 'drive';});}},
     whenConnected:onP,hasToken:function(){return tokenOk()&&!need;},
-    readXero:function(){return readXero(true);},connected:function(){return connected();}};
+    readXero:function(){return readXero(true);},connected:function(){return connected();},
+    readShared:function(o){return readShared(o);},idle:idle,syncing:function(){return syncing;},
+    safety:function(label){return safety(readLocal(),label);},sharedIds:function(){return Object.keys(xids).concat(Object.keys(sfids));}};
   function connect(){
     if(!READY){window.__trMsg&&window.__trMsg('Google Drive','Google Drive isn\'t set up in this copy of the app yet. It needs a Google client ID first (see GOOGLE_CLIENT_ID at the top of index.html).');return;}
     var first=lsGet('on')!=='1'||!granted();
@@ -1325,11 +1406,16 @@ window.__trStorageFull=storageFull;
 function newId(p){return p+Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
 function clean(o){const r={};for(const k in o)r[k]=o[k]===undefined?null:o[k];return r;}
 function bucket(kind){return kind==='client'?state.clients:kind==='material'?state.materials:kind==='meta'?state.meta:kind==='invfile'?state.invfiles:kind==='estimate'?state.estimates:state.entries;}
+/* ids changed on this phone and when (kept on this phone only): a refresh never replaces what you changed after the shared copy was saved */
+const EDK=LS+'.edits';let EDITS={},edT=null;try{EDITS=JSON.parse(localStorage.getItem(EDK)||'{}')||{};const old=Date.now()-120*86400000;Object.keys(EDITS).forEach(k=>{if(!(+EDITS[k]>old))delete EDITS[k];});}catch(e){EDITS={};}
+function noteEdit(id){if(!id)return;EDITS[id]=Date.now();clearTimeout(edT);edT=setTimeout(()=>{try{localStorage.setItem(EDK,JSON.stringify(EDITS));}catch(e){}},100);}
 function put(kind,id,obj){
+  if(kind!=='meta')noteEdit(id);
   obj=clean(obj);bucket(kind)[id]=obj;saveLocal();render();if(typeof scheduleAuto==='function')scheduleAuto();
   if(coll)coll.doc(id).set(Object.assign({},obj,{kind})).catch(e=>toast('Not synced: '+(e&&e.message||'try again')));
 }
 function remove(kind,id){
+  if(kind!=='meta')noteEdit(id);
   delete bucket(kind)[id];saveLocal();render();if(typeof scheduleAuto==='function')scheduleAuto();
   if(coll)coll.doc(id).delete().catch(e=>toast('Not synced: '+(e&&e.message||'try again')));
 }
@@ -1561,7 +1647,8 @@ function matBlock(s){return s.mats.length?['Materials',...s.mats,'Total material
 let mAnchor=Date.now();
 function matsIn(a,b,cid){return Object.entries(state.materials).filter(([,m])=>m.date>=a&&m.date<b&&(cid===undefined||(m.clientId||'')===cid)).sort((x,y)=>x[1].date-y[1].date||(x[1].created||0)-(y[1].created||0));}
 function matLine(m){return tDate(m.date)+' | '+(m.supplier||'No supplier')+(m.description?' | '+m.description:'')+' | '+money.format(+m.amount||0)+' incl GST';}
-function invLink(m,id){return ((m.fileId||m.driveId)?` <button type="button" class="inv" data-view="${esc(id)}">${m.fileType==='application/pdf'?'PDF':'Photo'}</button>`:'')+(m.notedId?` <button type="button" class="inv" data-view-noted="${esc(id)}">Noted</button>`:'');}
+function invLink(m,id){return invLink0(m,id)+(m.shFile?sfA(m.shFile,(m.fileId||m.driveId)?'Drive':/\.pdf$/i.test(m.shFile)?'PDF':'Photo'):'');}
+function invLink0(m,id){return ((m.fileId||m.driveId)?` <button type="button" class="inv" data-view="${esc(id)}">${m.fileType==='application/pdf'?'PDF':'Photo'}</button>`:'')+(m.notedId?` <button type="button" class="inv" data-view-noted="${esc(id)}">Noted</button>`:'');}
 let pdfLib=null;
 function loadPdfJs(){if(pdfLib)return pdfLib;pdfLib=new Promise((res,rej)=>{const sc=document.createElement('script');
   sc.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
@@ -2159,6 +2246,10 @@ function renderBackup(){const out=$('#bk-out');if(!out)return;const info=state.m
   L.push('<div class="ln" style="color:var(--muted)">Automatic backup is on. It runs about every 6 hours while the app is open, when something has changed.</div>');
   if(autoErr)L.push(`<div class="ln due">${esc('Automatic backup problem: '+autoErr)}</div>`);
   if(!mcp)L.push('<div class="ln due">Backup works when Google Drive is connected. Tap Connect Google Drive above.</div>');
+  {const u=undoInfo(),lr=RF&&RF.last;L.push('<div class="rf-bk"><div class="jt">Refresh from "Timetracker shared data"</div>'
+    +`<div class="ln" style="color:var(--muted)">${esc(rfLine())}</div>`
+    +(u?`<div class="ln">${esc('Last refresh '+nzWhen(u.at)+': '+((u.sum&&u.sum.txt)||'changes')+'. A backup of the data before it is in TimeRecorderBot → Backups.')}</div><button type="button" class="btn danger" id="rf-undo">Undo last refresh</button><div class="hint">Puts back what the app had before the last refresh. Anything you changed since then, and a running check-in, stay as they are. Refresh by itself won't bring it back; tap Refresh to load it again.</div>`
+      :lr&&lr.undone?`<div class="ln" style="color:var(--muted)">${esc('Last refresh undone '+nzWhen(lr.undone)+'.')}</div>`:'<div class="ln" style="color:var(--muted)">Nothing to undo yet.</div>')+'</div>');}
   out.innerHTML=L.join('');const b=$('#bk-go');if(!bkBusy){b.disabled=!mcp;b.textContent='Backup to Google Drive';}const r=$('#rs-go');if(r&&!bkBusy)r.disabled=!mcp;const sd=$('#sd-go');if(sd&&!sortBusy)sd.disabled=!mcp;const ap=$('#ap-go');if(ap&&!appBusy)ap.disabled=!mcp;}
 function bkStamp(t){const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+'-'+pad(d.getMinutes());}
 function payloadOf(r){return r&&r.payload!==undefined?r.payload:r;}
@@ -2178,7 +2269,7 @@ async function pruneBackups(folderId,keepStamp){
     n+=await pruneSafety(folderId);
     return n;}catch(e){return 0;}}
 /* safety copies the app makes by itself ("… (before restore).json", "… (other device).json" …): only the newest 10 are kept */
-const SAFETY_RE=/^(Time Recorder|TimeRecorderClaude|TimeRecorderBot) backup \d{4}-\d\d-\d\d \d\d-\d\d \((before restore|found in folder|other device|this phone|this phone before merge|Drive copy before merge|Drive copy before update)\)\.json$/;
+const SAFETY_RE=/^(Time Recorder|TimeRecorderClaude|TimeRecorderBot) backup \d{4}-\d\d-\d\d \d\d-\d\d \((before restore|found in folder|other device|this phone|this phone before merge|Drive copy before merge|Drive copy before update|before refresh|before undo)\)\.json$/;
 async function pruneSafety(folderId){try{const all=(await gdList(folderId)).filter(f=>SAFETY_RE.test(f.title||''));
     all.sort((x,y)=>String(y.createdTime||'').localeCompare(String(x.createdTime||'')));let n=0;
     for(const f of all.slice(10)){try{await mcp.callTool(GD,'trash_file',{fileId:f.id});n++;}catch(e){}}return n;}catch(e){return 0;}}
@@ -2599,9 +2690,9 @@ function renderJobs0(){
     let h=`<div class="wk ${stc}"><div class="wk-top"><button class="wk-tog" data-jtog="${esc(k)}" aria-expanded="${open}">
       <span class="wk-t">${esc(invTitle(x))} <span class="wk-d">${esc(spanTxt(x.first,x.last,false))}</span></span>
       <span class="wk-c">${esc(hrs(x.ms/3600000)+(x.mat?' · '+money.format(x.mat)+' materials':''))}</span>
-      <span class="wk-h">${esc(money.format(x.tot))} <span class="wk-s">${esc(invStatus(x))}</span> <span class="chev">${open?'▴':'▾'}</span></span>${xInvLine(x)}</button>${(()=>{const p=x.inv&&((state.meta.xeropacks||{}).map||{})[x.inv];return p&&p.id?`<a class="wkb pdfb" href="https://drive.google.com/drive/folders/${encodeURIComponent(p.id)}" target="_blank" rel="noopener" style="text-decoration:none">Pack</a>`:'';})()}${files.length?`<button type="button" class="wkb pdfb" data-view="${esc(files[0][0])}">PDF</button>`:''}${x.inv&&x.inv!=='~paid'?`<button type="button" class="wkb${x.st==='paid'?' is-paid':''}" data-jpaid="${esc(x.inv)}" data-st="${x.st==='paid'?'paid':'due'}">${x.st==='paid'?'Paid ✓':'Mark paid'}</button>`:''}</div>`;
+      <span class="wk-h">${esc(money.format(x.tot))} <span class="wk-s">${esc(invStatus(x))}</span> <span class="chev">${open?'▴':'▾'}</span></span>${xInvLine(x)}</button>${(()=>{const p=x.inv&&((state.meta.xeropacks||{}).map||{})[x.inv];return p&&p.id?`<a class="wkb pdfb" href="https://drive.google.com/drive/folders/${encodeURIComponent(p.id)}" target="_blank" rel="noopener" style="text-decoration:none">Pack</a>`:'';})()}${files.length?fBtn(files[0][0],files[0][1],'PDF','wkb pdfb'):''}${x.inv&&x.inv!=='~paid'?`<button type="button" class="wkb${x.st==='paid'?' is-paid':''}" data-jpaid="${esc(x.inv)}" data-st="${x.st==='paid'?'paid':'due'}">${x.st==='paid'?'Paid ✓':'Mark paid'}</button>`:''}</div>`;
     const pk=x.inv&&((state.meta.xeropacks||{}).map||{})[x.inv];
-    if(open){h+='<div class="wk-rows">'+(x.inv&&x.inv!=='~paid'?'<div class="jfiles">'+(pk&&pk.id?`<a class="inv" href="https://drive.google.com/drive/folders/${encodeURIComponent(pk.id)}" target="_blank" rel="noopener">Open Xero pack</a>`:'')+files.map(([fid,f])=>`<button type="button" class="inv" data-view="${esc(fid)}">${esc((f.fileType==='application/pdf'?'Invoice PDF':'Invoice photo')+(files.length>1?' · '+(f.fileName||''):''))}</button>`).join('')+((mcp||assets)?`<label class="inv jadd">${files.length?'+ Add another':'+ Add invoice PDF'}<input type="file" accept="application/pdf,image/*" data-jfile="${esc(x.inv)}" hidden></label>`:'')+'</div>':'')+x.ents.map(([id,e])=>`<button class="ln${e.paid?' paid':''}" data-edit="${id}">${esc(tDate(e.start).slice(0,5)+' | '+tClock(e.start)+' – '+(e.end?tClock(e.end):'now')+' = '+hrs(dur(e)/3600000)+' | '+detailOf(e))}</button>`).join('')
+    if(open){h+='<div class="wk-rows">'+(x.inv&&x.inv!=='~paid'?'<div class="jfiles">'+(pk&&pk.id?`<a class="inv" href="https://drive.google.com/drive/folders/${encodeURIComponent(pk.id)}" target="_blank" rel="noopener">Open Xero pack</a>`:'')+files.map(([fid,f])=>fBtn(fid,f,(f.fileType==='application/pdf'||/\.pdf$/i.test(f.shFile||f.fileName||'')?'Invoice PDF':'Invoice photo')+(files.length>1?' · '+(f.fileName||''):''))+(f.shFile&&(f.fileId||f.driveId)?sfA(f.shFile,'Drive'):'')).join('')+((mcp||assets)?`<label class="inv jadd">${files.length?'+ Add another':'+ Add invoice PDF'}<input type="file" accept="application/pdf,image/*" data-jfile="${esc(x.inv)}" hidden></label>`:'')+'</div>':'')+x.ents.map(([id,e])=>`<button class="ln${e.paid?' paid':''}" data-edit="${id}">${esc(tDate(e.start).slice(0,5)+' | '+tClock(e.start)+' – '+(e.end?tClock(e.end):'now')+' = '+hrs(dur(e)/3600000)+' | '+detailOf(e))}</button>`).join('')
       +(x.later&&x.later.length?`<div class="hint" style="margin-top:6px">${esc(x.later.length+' cost'+(x.later.length>1?'s':'')+' ('+money.format(x.later.reduce((t,[,m])=>t+(+m.amount||0),0))+') waiting for a later invoice week')}</div>`:'')
       +(x.mats.length?'<div class="jt">Materials</div>'+x.mats.map(([mid,m])=>`<div class="ln mline">${esc(tDate(m.date).slice(0,5)+' | '+(m.supplier||'No supplier')+' | '+money.format(+m.amount||0))}${invLink(m,mid)}${prodHtml(m)}</div>`).join(''):'')
       +`<div class="jt">Totals</div><div class="ln">Labour | ${esc(hrs(x.ms/3600000)+' | '+money.format(x.lab))}</div><div class="ln">Materials | ${esc(money.format(x.mat))}</div><div class="ln">GST 15% | ${esc(money.format(x.gst))}</div><div class="ln"><b>Total | ${esc(money.format(x.tot))}</b></div>`+taxBlock(x)
@@ -2729,7 +2820,7 @@ function spd(v){return (Math.round(v*1000)/1000)+' hrs per m²';}
 function planCard(cid){const c=state.clients[cid];if(!c)return '';const m=measOf(c),type=m.type||'int';
   const plans=jobFiles(cid,'plan'),photos=jobFiles(cid,'photo'),mt=measTxt(c),can=!!(mcp||assets);
   const row=(n,v,cls)=>`<div class="ow-r${cls?' '+cls:''}"><span class="ow-n">${esc(n)}</span><span class="ow-v plain">${esc(v)}</span></div>`;
-  const L=['<div class="owed jm jp"><div class="ow-h">Floorplan & measurements</div>'];
+  const L=['<div class="owed jm jp"><div class="ow-h">Floorplan & measurements</div>'+jobDriveLinks(cid)];
   L.push(mt?`<div class="jp-m">${esc(JTYPE[type]+' · '+mt)}</div>`:`<div class="jp-m" style="color:var(--muted)">No measurements yet</div>`);
   const sp=speedOf(cid),av=avgSpeed(type,cid);
   if(sp&&c.finished)L.push(row('Your speed on this job',spd(sp),'sep'));
@@ -2738,11 +2829,11 @@ function planCard(cid){const c=state.clients[cid];if(!c)return '';const m=measOf
   if(av&&measArea(c)>0&&!c.finished)L.push(row('Expected for this job',hrs(Math.round(av.v*measArea(c)*2)/2)));
   L.push(`<div class="jp-s">${esc([plans.length?plans.length+' floorplan'+(plans.length>1?'s':''):'',photos.length?photos.length+' photo'+(photos.length>1?'s':''):'',c.finished?'Finished '+tDate(c.finished):''].filter(Boolean).join(' · ')||'Tap below to add the floorplan, measurements and photos')}</div>`);
   L.push('<details class="more" id="jp-more"'+(jpOpen===cid?' open':'')+'><summary>Floorplan, photos and more</summary><div class="section" style="gap:10px">');
-  L.push('<div class="jt">Floorplan</div><div class="jfiles">'+plans.map(([id,f],i)=>`<button type="button" class="inv" data-view="${esc(id)}">${esc('Floorplan'+(plans.length>1?' '+(i+1):'')+(f.fileType==='application/pdf'?' (PDF)':''))}</button>`).join('')
+  L.push('<div class="jt">Floorplan</div><div class="jfiles">'+plans.map(([id,f],i)=>fBtn(id,f,'Floorplan'+(plans.length>1?' '+(i+1):'')+(f.fileType==='application/pdf'?' (PDF)':''))).join('')
     +(can?`<label class="inv jadd">${plans.length?'+ Add another':'+ Add floorplan'}<input type="file" accept="application/pdf,image/*" data-jplan="1" hidden></label>`:'')+'</div>');
   L.push('<div class="btns"><button type="button" class="btn" data-jmeas="1">'+(mt?'Edit measurements':'Enter measurements')+'</button>'+(plans.length&&sampleFn?'<button type="button" class="btn" data-jread="1">Read from floorplan</button>':'')+'</div>');
   if(m.cond)L.push(`<div class="hint" style="white-space:pre-line">${esc(m.cond)}</div>`);
-  const ph=photos.map(([id],i)=>`<button type="button" class="inv" data-view="${esc(id)}">${esc('Photo '+(i+1))}</button>`);
+  const ph=photos.map(([id,f],i)=>fBtn(id,f,'Photo '+(i+1))).filter(Boolean);
   L.push('<div class="jt">Photos</div><div class="jfiles">'+(ph.length>12?ph.slice(0,12).join('')+`<details class="more rest"><summary>Show ${ph.length-12} more</summary><div class="jfiles">${ph.slice(12).join('')}</div></details>`:ph.join(''))
     +(can?`<label class="inv jadd">+ Add photos<input type="file" accept="image/*" multiple data-jphoto="1" hidden></label>`:'')+'</div>');
   if(!can)L.push('<div class="hint">Adding files works when Google Drive is connected (Manage jobs → Connect Google Drive).</div>');
@@ -3093,8 +3184,10 @@ function xgPeriods(){const d=XG&&xgOk(XG.d)?XG.d:null,out={};if(!d)return out;co
   d.periods.forEach(o=>{if(!o||typeof o!=='object')return;const t=ymdT(o.from);if(!isFinite(t))return;const per=gstPeriod(t),f=nzYMD(t);if(f.d!==1||f.m!==per.sM||f.y!==per.sY)return;
     const costs=xgNum(o.totalCostsExGst),cos=xgNum(o.costOfSalesExGst),ex=xgNum(o.expensesExGst);let pg=xgNum(o.gstOnPurchases),how='file';
     if(pg==null&&costs!=null&&rate!=null){pg=r2(costs*rate);how='rate';}
-    out[per.key]={pg,how,costs,cos,ex,rate,sGst:xgNum(o.gstOnSales),toPay:xgNum(o.gstToPay),sales:xgNum(o.salesExGst),from:o.from,to:o.to,inProgress:!!o.inProgress};});
+    out[per.key]={pg,how,costs,cos,ex,rate,sGst:xgNum(o.gstOnSales)!=null?xgNum(o.gstOnSales):xgNum(o.salesGstInvoiceBasis),toPay:xgNum(o.gstToPay),sales:xgNum(o.salesExGst),from:o.from,to:o.to,inProgress:!!o.inProgress};});
   return out;}
+/* true when the file gives Xero costs at all (older format); the newer file has GST on sales only, purchases come from this app's materials */
+function xgHasCosts(){const d=XG&&xgOk(XG.d)?XG.d:null;return !!d&&d.periods.some(o=>o&&(o.gstOnPurchases!=null||o.totalCostsExGst!=null));}
 function xgNote(){const m=String((XG&&XG.d&&XG.d.method)||'');const i=m.indexOf('Estimate only');return i>=0?m.slice(i).trim():'';}
 const ymdT=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return m?Date.UTC(+m[1],+m[2]-1,+m[3]):NaN;};  /* a Xero date (NZ calendar day) -> a moment inside that NZ day */
 const ymdS=s=>{const t=ymdT(s);if(!isFinite(t))return '';const o=nzYMD(t);return o.d+' '+MON[o.m];};
@@ -3229,7 +3322,14 @@ function gstCalc(now){now=now||Date.now();const rate=gstRateX(),sa=setAside(),cu
 /* ----- payments to IRD: the user's own record only (saved in TimeRecorderBot data, in backups and sync); nothing is sent to IRD or Xero ----- */
 const IRD_FOR={gst:'GST',inc:'Income tax & ACC',oth:'Other'};
 function irdMap(){const m=state.meta.irdpay;return m&&m.map&&typeof m.map==='object'?m.map:{};}
-function irdList(key){return Object.entries(irdMap()).filter(([,v])=>v&&!v.del&&isFinite(+v.amt)&&+v.amt>0&&(key==null||+v.per===+key)).map(([id,v])=>Object.assign({id},v)).sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.at||0)-(a.at||0));}
+/* IRD payments you logged in the Claude app (xero-gst-periods.json, read only): shown with yours, never twice (same period, kind and amount, or same date and amount) */
+function irdFile(){const d=XG&&xgOk(XG.d)?XG.d:null;if(!d)return [];const app=Object.values(irdMap()).filter(v=>v&&!v.del&&isFinite(+v.amt)&&+v.amt>0),out=[];
+  d.periods.forEach(o=>{const ip=o&&o.irdPayment;if(!ip||typeof ip!=='object')return;const t=ymdT(o.from);if(!isFinite(t))return;const per=gstPeriod(t).key;
+    [['gst',ip.gstPaid,ip.gstPaidDate],['inc',ip.incomeTaxPaid,ip.incomeTaxPaidDate]].forEach(([f,a,dt])=>{a=xgNum(a);if(a==null||a<=0)return;const date=/^\d{4}-\d\d-\d\d/.test(String(dt||''))?String(dt).slice(0,10):'';
+      if(app.some(v=>Math.abs(+v.amt-a)<0.01&&((+v.per===per&&(v.for||'gst')===f)||(date&&v.date===date))))return;
+      out.push({id:'x:'+per+':'+f,amt:a,date,for:f,per,note:'logged in the Claude app',file:true,at:0});});});
+  return out;}
+function irdList(key){return Object.entries(irdMap()).map(([id,v])=>v&&Object.assign({id},v)).concat(irdFile()).filter(v=>v&&!v.del&&isFinite(+v.amt)&&+v.amt>0&&(key==null||+v.per===+key)).sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.at||0)-(a.at||0));}
 function irdPaid(key){return r2(irdList(key).reduce((t,v)=>t+(+v.amt||0),0));}
 function irdSave(id,v){const map=Object.assign({},irdMap());map[id]=Object.assign({at:Date.now()},v);put('meta','irdpay',{map,updated:Date.now()});}
 function irdLeft(tot,key){const paid=irdPaid(key);return {paid,left:r2(Math.max(0,r2(tot-paid))),full:paid>0&&r2(tot-paid)<=0};}
@@ -3239,7 +3339,7 @@ function irdPeriods(sel){const n=nzYMD(Date.now()),o=[],seen={};for(let i=-0;i<1
 /* "Paid to IRD / Still to put aside" rows for a period */
 function irdRows(tot,key,row){const L=irdList(key);if(!L.length)return '';const r=irdLeft(tot,key);
   return row('Paid to IRD',money.format(r.paid),'sep')+(r.full?row('Still to put aside','Paid in full','big ird-full'):row('Still to put aside',money.format(r.left),'big'))
-    +`<div class="ird-l">${L.map(v=>`<button type="button" class="ird-i" data-irdedit="${esc(v.id)}"><span>${esc(irdDate(v.date)+' · '+(IRD_FOR[v.for]||'Other')+(v.note?' · '+v.note:''))}</span><span class="ird-a">${esc(money.format(+v.amt))}</span></button>`).join('')}</div>`;}
+    +`<div class="ird-l">${L.map(v=>v.file?`<div class="ird-i ird-x"><span>${esc((v.date?irdDate(v.date)+' · ':'')+(IRD_FOR[v.for]||'Other')+' · '+v.note)}</span><span class="ird-a">${esc(money.format(+v.amt))}</span></div>`:`<button type="button" class="ird-i" data-irdedit="${esc(v.id)}"><span>${esc(irdDate(v.date)+' · '+(IRD_FOR[v.for]||'Other')+(v.note?' · '+v.note:''))}</span><span class="ird-a">${esc(money.format(+v.amt))}</span></button>`).join('')}</div>`;}
 function irdForm(id,perKey){const v=id?irdMap()[id]:null;const n=nzYMD(Date.now());const today=n.y+'-'+String(n.m+1).padStart(2,'0')+'-'+String(n.d).padStart(2,'0');
   const per=v?+v.per:(perKey||gstPeriod(Date.now()).key);
   openSheet(`<h3>${v?'Payment to IRD':'Add payment to IRD'}</h3><p class="hint">Your own record of what you paid. Nothing is sent to IRD or Xero. Saved with your data and backups.</p>
@@ -3286,7 +3386,7 @@ const DASH='—';
 /* "GST on purchases" for a period, with where it comes from */
 function purRows(p,row){
   if(p.src!=='xero')return row('GST on purchases (3/23 of '+p.m+' material'+(p.m===1?'':'s')+')','− '+money.format(p.pGst))
-    +(Object.keys(xgPeriods()).length?`<div class="tx-s xg-src">${esc('From your materials in this app. The Xero file has no costs for this period.')}</div>`:'');
+    +(Object.keys(xgPeriods()).length&&xgHasCosts()?`<div class="tx-s xg-src">${esc('From your materials in this app. The Xero file has no costs for this period.')}</div>`:'');
   const x=p.xg,cost=x.costs!=null?money.format(x.costs):DASH,rt=x.rate!=null?pct(x.rate*100):null;
   const span=(x.from?ymdS(x.from):'')+(x.to?' – '+ymdS(x.to)+(x.inProgress?' (so far)':''):'');
   return row('GST on purchases','− '+money.format(p.pGst))
@@ -3308,7 +3408,7 @@ function renderGst(){const out=$('#gst-out');if(!out)return;const S=gstCalc(),X=
     if(!X)h+=`<div class="xstamp">${esc(on?'No Xero data on this phone yet. Using this app\'s own invoices until it is read.':'Using this app\'s own invoices. Connect Google Drive (Client/Jobs → Manage → Backup) to read the Xero data.')}</div>`;
     if(xErr&&!(xRes&&xRes.err))h+=`<div class="xstamp old">${esc(xErrTxt(xErr))}</div>`;
     /* a clear button to read the shared folder again, the stamp as small text under it, then the result of the last tap */
-    S0=`<div class="gst-up"><button type="button" class="btn xupd" data-xref ${xBusy?'disabled aria-busy="true"':''}>${xBusy?'Updating…':'Update from shared folder'}</button>${h}`
+    S0=`<div class="gst-up"><button type="button" class="btn xupd" data-xref ${xBusy?'disabled aria-busy="true"':''}>${xBusy?'Refreshing…':'Refresh'}</button>${h}<div class="rf-g">${esc(rfLine())}</div>`
       +(xRes&&!xBusy?`<div class="xres${xRes.err?' err':''}" role="status">${esc(xRes.t)}${xRes.bk?' <button type="button" class="btn link xbk" data-xopenbk>Open Backup</button>':''}</div>`:'')+'</div>';}
   /* this period */
   const c=S.cur,neg=c.toPay<0;
@@ -3368,16 +3468,7 @@ function renderGst(){const out=$('#gst-out');if(!out)return;const S=gstCalc(),X=
     +`<div class="tx-s">Matched by invoice number, the Xero reference (the job address), or the Xero contact with the amount and work dates. These still count in the GST numbers above.</div>`,'xum'));}
   L.push(fold('rate','Set-aside rate',pct(S.rate),`<div class="tx-s">${esc(S.rateSrc==='xero'?'Income tax set-aside '+pct(S.rate)+' from the Xero data. Your own rate '+pct(taxRate())+' is used when it has none.':'Income tax set-aside rate '+pct(S.rate)+' of each invoice (excl GST).')}</div><button type="button" class="btn link tx-rate" data-txrate>Change</button>`));
   out.innerHTML=L.join('');}
-document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-xref]');if(!b||xBusy||b.disabled)return;const D=window.__trDrive;
-  if(!D||!D.readXero||!(D.connected&&D.connected())){xRes={t:'Connect Google Drive first: Client/Jobs → Manage → Backup. Then tap Update again.',err:true,bk:true};renderGst();return;}
-  const xgAt=()=>XG&&XG.d?'|'+String(XG.d.exportedAt||XG.fileTime||''):'';const was=XD&&XD.d?String(XD.d.exportedAt||'')+xgAt():null;xBusy=true;xRes=null;render();   /* read only: the shared folder is never written to */
-  D.readXero().then(d=>{xBusy=false;
-    if(xErr||!d)xRes={t:xErrTxt(xErr||'error'),err:true};
-    else{const now=XD&&XD.d?String(XD.d.exportedAt||'')+xgAt():'';const st=xStamp();const when=st?st.text.replace(/^Xero data from /,'').replace(/ · over a week old$/,''):'';
-      xRes=was!==null&&now===was?{t:'Already up to date'+(when?', data from '+when:'')}:{t:'Updated, data from '+(when||'an unknown date')};}
-    render();},
-   e=>{xBusy=false;xRes={t:xErrTxt((e&&e.code)||xErr||'error'),err:true};render();});});
-document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-xopenbk]');if(!b)return;xRes=null;window.__trOpenBackup&&window.__trOpenBackup();});
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-xopenbk]');if(!b)return;xRes=null;rfMsg=null;window.__trOpenBackup&&window.__trOpenBackup();});
 document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-txrate]');if(!b)return;
   openSheet(`<h3>Income tax rate</h3><p class="hint">The part of each invoice (excl GST) to put aside for income tax. Saved with your data and backups.${xData()&&setAside().src==='xero'?' The Xero data has its own rate ('+esc(pct(setAside().rate))+'), which is used while it is there.':''}</p>
     <div class="field"><label for="tx-r">Rate (%)</label><input id="tx-r" class="input" type="number" inputmode="decimal" step="0.5" min="0" max="100" value="${esc(String(taxRate()))}"></div>
@@ -3395,7 +3486,184 @@ function xJobCard(cid,groups){if(!xData())return '';const have=new Set(groups.fi
 window.__trTax={xgPeriods,irdList,irdPaid,irdLeft,irdPeriods,gstPeriod,taxYear,taxRate,setAside,gstRateX,gstCalc:now=>{const S=gstCalc(now);delete S.gstIn;S.exp=Object.assign({},S.exp,{list:S.exp.list.map(s=>s.no)});return S;},gstIn:(a,b,now)=>gstCalc(now).gstIn(a,b),
   xIndex:()=>{const I=xIndex();return {list:I.list.map(o=>({no:o.no,cid:o.cid,by:o.by,paid:o.paid,sug:o.sug||null,why:o.why||[]})),unmatched:I.unmatched.map(o=>o.no),ignored:I.ignored.map(o=>o.no)};},xRefSim,xAddr,xLinks:()=>xLinks(),xNorm,xStamp,nextInvNo:()=>nextInvNo(),ymdPeriod:d=>{const p=gstPeriod(ymdT(d));return p.label+' | due '+p.due;},ymdTaxYear:d=>taxYear(ymdT(d)).label,invJobs:(n,c)=>invJobs(n,c),
   sales:now=>taxSales(now).map(s=>({src:s.src,no:s.no,cid:s.cid,paid:s.paid,t:s.t,gst:s.gst,net:s.net}))};
-function render(){xIdx=null;if(swBusy){swPending=true;return;}renderClock();renderToInvoice();renderTax();if(view==='clients'){renderClients();renderBackup();}if(view==='materials')renderMaterials();if(view==='jobs')renderJobs();if(view==='est')renderEst();if(view==='gst')renderGst();}
+/* ---------- Refresh: load the newest data from "Timetracker shared data" (TimeRecorderClaude saves it there on every backup).
+   READ ONLY: the Drive layer only sends GET requests there; nothing is written, moved or deleted in that folder, and TimeRecorderClaude
+   itself is never opened. Records are matched by id: the same id is replaced by the shared copy, new ids are added, nothing is doubled.
+   Before anything changes, a safety backup goes to TimeRecorderBot → Backups and a copy stays on this phone for "Undo last refresh". ---------- */
+const RFK=LS+'.refresh',UNDOK=LS+'.undoRefresh',SFK=LS+'.sfiles',RFUK=LS+'.rfUndone';
+const lsj=k=>{try{return JSON.parse(localStorage.getItem(k)||'null');}catch(e){return null;}};
+let RF=lsj(RFK),SF=lsj(SFK),rfBusy=false,rfMsg=null,rfMsgT=null,rfTry=0;
+const SHK=[['clients','clients','client'],['entries','entries','entry'],['materials','materials','material'],['invfiles','invoiceFiles','invfile'],['estimates','estimates','estimate']];
+/* the fields that come from TimeRecorderClaude (the shared copy wins, a missing one is removed); fields only this app has (measurements, finished …) are kept */
+const SH_CL={clients:['name','rate','hidden','created','xeroContact','xeroAt','updated'],entries:['clientId','start','end','rate','task','note','paid','xeroInvoice','updated'],
+  materials:['clientId','date','supplier','description','amount','items','xeroInvoice','created','week','fileName','fileType','updated'],invfiles:['clientId','invoice','role','created','fileName','fileType','updated'],estimates:[]};
+/* never brought in: TimeRecorderClaude's own Drive file ids (the app keeps its own TimeRecorderBot copies) */
+const SH_NOT=['driveId','notedId','fileId','folderId','kind','shFile','shFolder'];
+const shNm=t=>String(t||'').toLowerCase().replace(/\s+/g,' ').trim();
+function canon(v){if(Array.isArray(v))return '['+v.map(canon).join(',')+']';if(v&&typeof v==='object')return '{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canon(v[k])).join(',')+'}';return JSON.stringify(v===undefined?null:v);}
+function shOk(d){return !!(d&&typeof d==='object'&&((d.original&&typeof d.original==='object'&&d.original.entries&&typeof d.original.entries==='object')||Array.isArray(d.timeEntries)));}
+function idTime(id){const m=/^[a-z]+([0-9a-z]{8})/.exec(String(id||''));if(!m)return 0;const t=parseInt(m[1],36);return t>1.5e12&&t<Date.now()+864e5?t:0;}
+/* the shared file -> records in this app's own format (+ where its receipt / invoice file is in the shared folder) */
+function shRead(d){const iso=s=>{if(s==null||s==='')return null;if(typeof s==='number')return s;const t=Date.parse(s);return isFinite(t)?t:null;};
+  const byId=(a,f)=>{const o={};(Array.isArray(a)?a:[]).forEach(x=>{if(x&&x.id!=null)o[String(x.id)]=f(x);});return o;};
+  const path={materials:{},invfiles:{},clients:{}};
+  (Array.isArray(d.materials)?d.materials:[]).forEach(m=>{if(m&&m.id&&m.receiptFile)path.materials[m.id]=String(m.receiptFile);});
+  (Array.isArray(d.invoiceFiles)?d.invoiceFiles:[]).forEach(f=>{if(f&&f.id&&f.file)path.invfiles[f.id]=String(f.file);});
+  (Array.isArray(d.jobs)?d.jobs:[]).forEach(j=>{if(j&&j.id&&j.folder)path.clients[j.id]=String(j.folder);});
+  const o=d.original;let F;
+  if(o&&typeof o==='object'&&o.entries&&typeof o.entries==='object'){const ob=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{};
+    F={clients:ob(o.clients),entries:ob(o.entries),materials:ob(o.materials),invfiles:ob(o.invoiceFiles||o.invfiles),estimates:ob(o.estimates),pnames:o.meta&&o.meta.pnames,src:'original'};}
+  else F={src:'lists',pnames:null,
+    clients:byId(d.jobs,j=>({name:String(j.address||j.name||''),rate:+j.ratePerHour||0,hidden:!!j.hidden,xeroContact:j.client||''})),
+    entries:byId(d.timeEntries,e=>({clientId:e.jobId||null,start:iso(e.start),end:iso(e.end),rate:e.ratePerHour==null||e.ratePerHour===''?null:+e.ratePerHour,task:e.task||'',note:e.note||'',paid:e.paid?(iso(e.paidAt)||iso(e.paid)||iso(e.end)):null})),
+    materials:byId(d.materials,m=>({clientId:m.jobId||null,date:iso(m.date),supplier:m.supplier||'',description:m.description||'',amount:+m.amount||0,items:Array.isArray(m.products)?m.products:[]})),
+    invfiles:byId(d.invoiceFiles,f=>({clientId:f.jobId||null,invoice:f.invoice||'',role:f.role||undefined,fileName:String(f.file||'').split('/').pop()})),
+    estimates:Array.isArray(d.estimates)?byId(d.estimates,x=>Object.assign({},x)):(d.estimates&&typeof d.estimates==='object'?d.estimates:{})};
+  F.path=path;return F;}
+/* what a refresh would do to S (this app's data); pure, nothing is changed here */
+function shPlan(S,d,edits){edits=edits||EDITS;const F=shRead(d),exp=Date.parse(d.exportedAt||'')||0;
+  const run=Object.keys(S.entries||{}).find(id=>S.entries[id]&&!S.entries[id].end)||null;
+  const out={},st={},drops=[],keeps=[];let changed=false;
+  const after=(id,r)=>Math.max(+edits[id]||0,idTime(id),+(r&&r.created)||0)>exp;
+  /* jobs typed again on this phone: use the shared job (matched by name), not a second one */
+  const fcByName={};Object.keys(F.clients).forEach(id=>{const n=shNm(F.clients[id]&&F.clients[id].name);if(n&&!fcByName[n])fcByName[n]=id;});
+  const remap={};Object.keys(S.clients||{}).forEach(id=>{if(F.clients[id])return;const to=fcByName[shNm(S.clients[id]&&S.clients[id].name)];if(to)remap[id]=to;});
+  const cidOf=r=>r&&r.clientId&&remap[r.clientId]?remap[r.clientId]:r&&r.clientId;
+  const dupKey={entries:r=>r&&r.start&&r.end?cidOf(r)+'|'+r30(r.start)+'|'+r30(r.end):null,
+    materials:r=>r&&r.date?cidOf(r)+'|'+dateVal(r.date)+'|'+(+r.amount||0).toFixed(2)+'|'+shNm(r.supplier):null,
+    invfiles:r=>r?cidOf(r)+'|'+shNm(r.invoice)+'|'+(r.role||'')+'|'+shNm(r.fileName):null,clients:r=>r?shNm(r.name):null,estimates:()=>null};
+  SHK.forEach(([k])=>{const A=S[k]||{},B=F[k]||{},o={},s={add:0,repl:0,same:0,keep:0,drop:0,newer:0,skip:0,link:0};const fk=new Map();
+    Object.keys(B).forEach(id=>{const raw=B[id];if(!raw||typeof raw!=='object')return;
+      const fr={};Object.keys(raw).forEach(f=>{if(SH_NOT.indexOf(f)<0&&raw[f]!==undefined)fr[f]=raw[f];});
+      const pth=k==='clients'?F.path.clients[id]:F.path[k]&&F.path[k][id];if(pth)fr[k==='clients'?'shFolder':'shFile']=pth;
+      const ar=A[id];
+      if(k==='entries'&&id===run){o[id]=ar;s.keep++;keeps.push({k,id,why:'running'});return;}   /* your running check-in is never touched */
+      if(k==='entries'&&!fr.end){if(ar){o[id]=ar;s.same++;}else s.skip++;return;}               /* a check-in still running in the other app is not started here */
+      if(ar&&+edits[id]>exp){o[id]=ar;s.newer++;keeps.push({k,id,why:'changed here after the shared copy'});return;}
+      if(!ar&&+edits[id]>exp){s.newer++;return;}                                                  /* deleted on this phone after the shared copy was saved */
+      const m={};if(ar)Object.keys(ar).forEach(f=>{if(f==='shFile'||f==='shFolder'||f==='kind')return;if(SH_NOT.indexOf(f)>=0||(SH_CL[k].indexOf(f)<0&&!(f in raw)))m[f]=ar[f];});   /* this app's own file ids (TimeRecorderBot copies) stay */
+      Object.assign(m,fr);o[id]=m;fk.set(dupKey[k](m),id);
+      const noL=x=>{const y=Object.assign({},x);delete y.shFile;delete y.shFolder;return canon(y);};
+      if(!ar)s.add++;else if(canon(ar)===canon(m))s.same++;else if(noL(ar)===noL(m)){s.same++;s.link++;}else s.repl++;});
+    out[k]=o;st[k]=s;out['_fk_'+k]=fk;});
+  /* records only this app has: kept when made or changed on this phone after the shared copy was saved (and not a copy of a shared record), or your running check-in */
+  SHK.forEach(([k])=>{const A=S[k]||{},o=out[k],s=st[k],fk=out['_fk_'+k];delete out['_fk_'+k];
+    Object.keys(A).forEach(id=>{if(id in (F[k]||{}))return;const r=A[id];
+      if(k==='clients'&&remap[id]){s.drop++;drops.push({k,id,why:'same job as in the shared copy'});return;}
+      if(k==='entries'&&id===run){o[id]=r;s.keep++;keeps.push({k,id,why:'running'});return;}
+      const dk=dupKey[k](r);
+      if(dk&&fk.has(dk)){const to=o[fk.get(dk)];   /* the same record under another id: the shared one stays, with this app's own file copy */
+        if(to&&!to.driveId&&!to.fileId&&(r.driveId||r.fileId)){['driveId','fileId','fileType'].forEach(f=>{if(r[f]!=null)to[f]=r[f];});}
+        s.drop++;drops.push({k,id,why:'copy of a record in the shared copy',as:fk.get(dk)});return;}
+      if(after(id,r)){o[id]=k==='clients'?r:Object.assign({},r,cidOf(r)!==r.clientId?{clientId:cidOf(r)}:{});s.keep++;keeps.push({k,id,why:'new on this phone'});return;}
+      s.drop++;drops.push({k,id,why:'not in the shared copy'});});});
+  /* a job that kept records still point at stays */
+  ['entries','materials','invfiles','estimates'].forEach(k=>Object.keys(out[k]).forEach(id=>{const c=out[k][id]&&out[k][id].clientId;
+    if(c&&!out.clients[c]&&S.clients[c]){out.clients[c]=S.clients[c];st.clients.keep++;st.clients.drop--;const i=drops.findIndex(x=>x.k==='clients'&&x.id===c);if(i>=0)drops.splice(i,1);keeps.push({k:'clients',id:c,why:'used by kept records'});}}));
+  /* meta: everything of this app stays (IRD payments, Xero links, settings, rate …); product name tidy-ups from the shared copy are added */
+  const meta=Object.assign({},S.meta||{});
+  const fl=Array.isArray(F.pnames)?F.pnames:F.pnames&&Array.isArray(F.pnames.list)?F.pnames.list:null;
+  if(fl&&fl.length){const mp=meta.pnames,cur=Array.isArray(mp)?mp:mp&&Array.isArray(mp.list)?mp.list:null,key=r=>shNm(Array.isArray(r)?r[0]:r);
+    if(!mp){meta.pnames={list:JSON.parse(JSON.stringify(fl)),at:Date.now()};st.pnames=fl.length;}
+    else if(cur){const have=new Set(cur.map(key));const add=fl.filter(r=>!have.has(key(r)));if(add.length){const nl=cur.concat(JSON.parse(JSON.stringify(add)));meta.pnames=Array.isArray(mp)?nl:Object.assign({},mp,{list:nl});st.pnames=add.length;}}}
+  out.meta=meta;
+  SHK.forEach(([k])=>{const s=st[k];if(s.add||s.repl||s.drop||s.link)changed=true;});if(st.pnames)changed=true;
+  const n=k=>Object.keys(F[k]||{}).length;
+  return {out,st,drops,keeps,changed,src:F.src,exp,counts:{jobs:n('clients'),shifts:n('entries'),receipts:n('materials'),invfiles:n('invfiles'),estimates:n('estimates')},
+    sum:shSum(st)};}
+function shSum(st){const nm={clients:['job','jobs'],entries:['shift','shifts'],materials:['receipt','receipts'],invfiles:['invoice file','invoice files'],estimates:['estimate','estimates']};
+  const part=(w,f)=>{const L=[];SHK.forEach(([k])=>{const v=st[k][f];if(v>0)L.push(v+' '+nm[k][v===1?0:1]);});return L.length?w+' '+L.join(', '):'';};
+  let ln=0;SHK.forEach(([k])=>ln+=st[k].link||0);
+  const t=[part('added',"add"),part('updated','repl'),part('removed','drop')].filter(Boolean).join(' · ');return {txt:t||(ln?'shared folder links added':'no changes'),links:ln};}
+function shCounts(r,p){const c=Object.assign({},RF&&RF.counts||{});if(p)Object.assign(c,p.counts);
+  const X=xData();if(X)c.xinv=X.invoices.length;const g=XG&&xgOk(XG.d)?XG.d:null;if(g)c.periods=g.periods.length;if(SF)c.files=SF.n||0;return c;}
+const plural=(n,a,b)=>n+' '+(n===1?a:b);
+function rfCountsTxt(c){c=c||{};const L=[];if(c.shifts!=null)L.push(plural(c.shifts,'shift','shifts'));if(c.receipts!=null)L.push(plural(c.receipts,'receipt','receipts'));if(c.xinv!=null)L.push(plural(c.xinv,'Xero invoice','Xero invoices'));
+  if(c.jobs!=null)L.push(plural(c.jobs,'job','jobs'));if(c.invfiles!=null)L.push(plural(c.invfiles,'invoice file','invoice files'));if(c.periods!=null)L.push(plural(c.periods,'GST period','GST periods'));if(c.files)L.push(plural(c.files,'Drive file','Drive files')+' linked');return L.join(', ');}
+function nzWhen(t){const o={timeZone:'Pacific/Auckland'},d=new Date(t);
+  const tm=d.toLocaleTimeString('en-NZ',Object.assign({hour:'numeric',minute:'2-digit',hour12:true},o)).replace(/\s?([ap])\.?m\.?/i,' $1m').toLowerCase();
+  const dk=x=>x.toLocaleDateString('en-NZ',Object.assign({year:'numeric',month:'numeric',day:'numeric'},o));
+  if(dk(d)===dk(new Date()))return 'today '+tm;if(dk(d)===dk(new Date(Date.now()-86400000)))return 'yesterday '+tm;
+  return d.toLocaleDateString('en-NZ',Object.assign({weekday:'short',day:'numeric',month:'short'},o)).replace(/,/g,'')+', '+tm;}
+function rfLine(){if(!RF||!RF.at)return 'Not refreshed yet · gets the newest data from "Timetracker shared data"';const c=rfCountsTxt(RF.counts);return 'Last refresh '+nzWhen(RF.at)+(c?' · '+c:'');}
+function rfSave(){try{localStorage.setItem(RFK,JSON.stringify(RF));}catch(e){}}
+function rfErrTxt(c){return c==='not_found'?'The "Timetracker shared data" folder isn\'t in your Google Drive.':c==='server_unavailable'?'Couldn\'t reach Google Drive. Showing the data on this phone.':c==='bad_data'?'timetracker-data.json couldn\'t be read, so nothing was changed.'
+  :c==='safety_failed'?'Couldn\'t save the safety backup in TimeRecorderBot → Backups, so nothing was changed. Try again.':c==='storage_full'?'Phone storage is full, so nothing was changed.':c==='needs_reauth'?'Google Drive needs you to tap Refresh again.':'Couldn\'t refresh just now. Showing the data on this phone.';}
+/* apply: safety backup first (TimeRecorderBot → Backups), then a copy on this phone for Undo, then replace */
+async function shApply(d,D){let p=shPlan(state,d);if(!p.changed)return {changed:false,p};
+  try{await D.safety('before refresh');}catch(e){throw {code:'safety_failed',message:String(e&&(e.message||e.code)||e)};}
+  if(D.idle)await D.idle();
+  p=shPlan(state,d);if(!p.changed)return {changed:false,p};   /* again, with anything you did while the backup was saved (e.g. a check-in) */
+  const old={};SHK.forEach(([k])=>old[k]=state[k]);old.meta=state.meta;
+  let undoOk=true;try{localStorage.setItem(UNDOK,JSON.stringify({at:Date.now(),exportedAt:d.exportedAt||'',sum:p.sum,st:p.st,data:old}));}catch(e){undoOk=false;}
+  SHK.forEach(([k])=>state[k]=p.out[k]);state.meta=p.out.meta;
+  if(!saveLocal()){SHK.forEach(([k])=>state[k]=old[k]);state.meta=old.meta;saveLocal();throw {code:'storage_full'};}
+  return {changed:true,p,undoOk};}
+function rfShow(m,auto){rfMsg=m;xRes=m;clearTimeout(rfMsgT);if(m&&(auto||m.err)&&!m.bk)rfMsgT=setTimeout(()=>{if(rfMsg===m){rfMsg=null;if(xRes===m)xRes=null;render();}},auto?10000:15000);}
+async function refreshShared(manual){const D=window.__trDrive;
+  if(!D||!D.readShared||!(D.connected&&D.connected())){if(manual){rfShow({t:'Connect Google Drive first: Client/Jobs → Manage → Backup. Then tap Refresh again.',err:true,bk:true});render();}return;}
+  if(rfBusy)return;
+  if(!manual&&(!D.hasToken()||navigator.onLine===false||Date.now()-rfTry<5*60000))return;   /* quiet: no new Google key without a tap */
+  rfBusy=true;xBusy=true;rfTry=Date.now();if(manual)rfShow(null);render();
+  const xs=()=>(XD&&XD.d?String(XD.d.exportedAt||XD.fileTime||''):'')+'|'+(XG&&XG.d?String(XG.d.exportedAt||XG.fileTime||''):'');const xWas=xs();
+  const undone=localStorage.getItem(RFUK)||'';let msg=null;
+  try{const last=Object.assign({},RF&&RF.sig||{});
+    const r=await D.readShared({last,force:!!manual,need:{x:!xData(),g:!XG,d:!(RF&&RF.exportedAt)},
+      index:ch=>ch||!SF||Date.now()-(SF.at||0)>6*3600000||(manual&&Date.now()-(SF.at||0)>10*60000)});
+    /* Xero invoices, P&L, tax rules + GST periods and IRD payments (used by the income tax and GST screens) */
+    let xMissing=false;
+    if(!r.files.xero){xMissing=true;window.__trXeroErr('not_found');}
+    else if(r.xeroBad)window.__trXeroErr('bad_file');else if(r.xero)window.__trXeroIn(r.xero,{fileTime:r.files.xero.modifiedTime||''});
+    if(!r.files.xgst)window.__trXeroGstIn(null,{missing:true});else if(r.xgst)window.__trXeroGstIn(r.xgst,{fileTime:r.files.xgst.modifiedTime||''});
+    if(r.index){SF=r.index;try{localStorage.setItem(SFK,JSON.stringify(SF));}catch(e){}}
+    let res=null,p=null,sig=Object.assign({},r.sig);
+    if(r.data){if(!shOk(r.data))throw {code:'bad_data'};
+      if(!manual&&undone&&undone===r.sig.d){/* you undid this refresh: it is not applied again by itself (tap Refresh to apply it) */}
+      else{res=await shApply(r.data,D);p=res.p;if(manual&&undone)localStorage.removeItem(RFUK);}}
+    RF={at:Date.now(),sig,exportedAt:r.data?String(r.data.exportedAt||''):(RF&&RF.exportedAt)||'',counts:shCounts(r,p),readme:!!r.readme,folder:r.folder||null,
+      last:res&&res.changed?{at:Date.now(),txt:res.p.sum.txt,undo:res.undoOk}:(RF&&RF.last)||null,src:p?p.src:(RF&&RF.src)||''};
+    if(!r.files.data)RF.noData=true;rfSave();
+    const dataWhen=r.data&&Date.parse(r.data.exportedAt||'');const st=xStamp();
+    const when=isFinite(dataWhen)&&dataWhen?nzWhen(dataWhen):st?st.text.replace(/^Xero data from /,'').replace(/ · over a week old$/,''):'';
+    const anyNew=(res&&res.changed)||xs()!==xWas;
+    if(xMissing)msg={t:(res&&res.changed?'Updated: '+res.p.sum.txt+'. ':'')+xErrTxt('not_found'),err:true};
+    else if(anyNew)msg={t:'Updated'+(res&&res.changed?': '+res.p.sum.txt+(res.undoOk?'':' (Undo isn\'t possible: phone storage full; the backup is in TimeRecorderBot → Backups)')+(when?' · data from '+when:''):(when?', data from '+when:''))};
+    else if(manual)msg={t:'Already up to date'+(when?', data from '+when:'')};
+  }catch(e){const c=(e&&e.code)||'error';msg=!manual&&c==='needs_reauth'?null:{t:rfErrTxt(c),err:true};console.warn('Refresh:',c,e&&e.message||'');}
+  rfBusy=false;xBusy=false;rfShow(msg,!manual);render();}
+window.__trRefreshAuto=()=>{refreshShared(false);};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(()=>refreshShared(false),2500);});
+/* Undo last refresh: puts back what this app had before it (anything you changed since, and a running check-in, stay as they are) */
+async function undoRefresh(){const u=lsj(UNDOK);if(!u||!u.data)return false;const D=window.__trDrive;
+  if(D&&D.safety&&D.connected&&D.connected()&&D.hasToken()){try{await D.safety('before undo');}catch(e){toast('Couldn\'t save a safety backup first, so nothing was changed');return false;}}
+  const next=JSON.parse(JSON.stringify(u.data));
+  SHK.forEach(([k])=>{next[k]=next[k]||{};Object.keys(EDITS).forEach(id=>{if(+EDITS[id]<=u.at)return;if(state[k][id])next[k][id]=state[k][id];else if(next[k][id])delete next[k][id];});});
+  const rn=running();if(rn)next.entries[rn[0]]=rn[1];
+  next.meta=state.meta;
+  SHK.forEach(([k])=>state[k]=next[k]);
+  if(!saveLocal())return false;
+  try{localStorage.removeItem(UNDOK);localStorage.setItem(RFUK,(RF&&RF.sig&&RF.sig.d)||'undone');}catch(e){}
+  if(RF){RF.last=Object.assign({},RF.last||{},{undone:Date.now()});rfSave();}
+  render();toast('Last refresh undone');return true;}
+document.addEventListener('click',async ev=>{const b=ev.target.closest&&ev.target.closest('#rf-undo');if(!b||b.disabled)return;
+  if(!b.dataset.sure){b.dataset.sure='1';b.classList.add('armed');b.textContent='Tap again to undo the last refresh';return;}
+  b.disabled=true;b.textContent='Undoing…';await undoRefresh();renderBackup();});
+function undoInfo(){const u=lsj(UNDOK);return u&&u.data?u:null;}
+/* links to the receipts, invoices and photos where they are in "Timetracker shared data" (nothing is copied) */
+function sfFile(path){if(!path||!SF||!SF.files)return null;return SF.files[String(path).toLowerCase()]||null;}
+function sfJob(c){if(!c||!SF||!SF.jobs)return null;const f=c.shFolder?String(c.shFolder).split('/').pop():'';return (f&&SF.jobs[f.toLowerCase()])||SF.jobs[String(c.name||'').toLowerCase()]||null;}
+function sfA(path,label,cls){const f=sfFile(path);return f?` <a class="${cls||'inv'} sfa" href="${esc(f.link)}" target="_blank" rel="noopener">${esc(label)}</a>`:'';}
+function fBtn(id,f,label,cls){if(!f)return '';if(f.fileId||f.driveId)return `<button type="button" class="${cls||'inv'}" data-view="${esc(id)}">${esc(label)}</button>`;return sfA(f.shFile,label,cls);}
+function jobDriveLinks(cid){const j=sfJob(state.clients[cid]);if(!j)return '';const S=j.subs||{};
+  const L=['Receipts','Invoices','Floorplan & photos'].filter(n=>S[n]).map(n=>`<a class="inv sfa" href="${esc(S[n].link)}" target="_blank" rel="noopener">${esc(n+(S[n].n?' ('+S[n].n+')':''))}</a>`);
+  return L.length?`<div class="sf-j"><div class="tx-s">In "Timetracker shared data" (read only)</div><div class="jfiles">${L.join('')}</div></div>`:'';}
+function renderRf(){const el=$('#rf-card');if(!el)return;const m=rfMsg;
+  el.innerHTML=`<div class="rf-row"><button type="button" class="btn rf-b" data-xref ${rfBusy?'disabled aria-busy="true"':''}>${rfBusy?'Refreshing…':'Refresh'}</button><div class="rf-c">${esc(rfLine())}</div></div>`
+    +(m&&!rfBusy?`<div class="rf-m${m.err?' err':''}" role="status">${esc(m.t)}${m.bk?' <button type="button" class="btn link xbk" data-xopenbk>Open Backup</button>':''}</div>`:'');}
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-xref]');if(!b||b.disabled||rfBusy)return;refreshShared(true);});
+window.__trRefresh={plan:(d,S)=>{const p=shPlan(S||state,d);return {st:p.st,drops:p.drops,keeps:p.keeps,changed:p.changed,counts:p.counts,sum:p.sum,src:p.src,out:S?p.out:undefined};},
+  run:m=>refreshShared(m!==false),undo:undoRefresh,info:()=>RF,line:rfLine,files:()=>SF,edits:()=>EDITS};
+function render(){xIdx=null;if(swBusy){swPending=true;return;}renderRf();renderClock();renderToInvoice();renderTax();if(view==='clients'){renderClients();renderBackup();}if(view==='materials')renderMaterials();if(view==='jobs')renderJobs();if(view==='est')renderEst();if(view==='gst')renderGst();}
 let jobsTick=0;
 setInterval(()=>{tick();
   if(view==='jobs'&&running()&&++jobsTick%15===0&&!swBusy&&!(pickAt&&Date.now()-pickAt<180000)){const out=$('#j-out'),ae=document.activeElement;
