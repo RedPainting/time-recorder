@@ -1,8 +1,8 @@
 # Time Recorder
 
-Hours, jobs, materials, GST and invoices tracker for TheDolk. Static PWA.
+Hours, jobs, materials, GST and invoices tracker for TheDolk. Static PWA, rebuilt (v33) from the latest Claude app file.
 
-Data is kept on the phone and, once Google Drive is connected, synced to the `TimeRecorderBot` folder in your own Google Drive. Refresh also reads `Timetracker shared data` read-only (never modifying or deleting files there).
+Data is kept on the phone and, once Google Drive is connected, synced to the `TimeRecorderBot` folder in your own Google Drive. The `Timetracker shared data` folder is only ever read (Tax tab: Update from shared folder); the app never saves, changes or deletes anything in it.
 
 - App: https://redpainting.github.io/time-recorder/
 - Single-file download: https://redpainting.github.io/time-recorder/download/time-recorder.html
