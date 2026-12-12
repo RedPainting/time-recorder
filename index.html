@@ -2068,6 +2068,46 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
   function blobToB64(b){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(String(r.result).split(',')[1]||'');};r.onerror=function(){rej(r.error);};r.readAsDataURL(b);});}
   function cacheable(t){return !/json|text\/plain|text\/csv|text\/html/.test(t||'');}
 
+
+  /* ---------- reading receipts, invoices and photos (GET only, nothing is ever written here) ----------
+     1. the copy already kept on this phone  2. the file id, when it is inside TimeRecorderBot or already known as part of the read-only
+     "Timetracker shared data" folder  3. the same file found by name: first in TimeRecorderBot (Clients-Jobs/<address>/Receipts, Invoices,
+     Floorplan & photos, then Receipts and Invoices at the top), then in "Timetracker shared data" (Clients/Jobs/<address>/..., then the top).
+     An id that is in neither folder is never asked about. Anything that is found is kept on this phone for next time. */
+  var SUBN=['Receipts','Invoices','Floorplan & photos'],kidsC={};
+  function sn(s){return String(s||'').replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ').trim().toLowerCase();}
+  function kidsOf(id,shared){var c=kidsC[id];if(c&&Date.now()-c.t<300000)return Promise.resolve(c.f);
+    var qq="'"+q(id)+"' in parents and trashed = false";
+    var p=shared?listShared(qq):(function page(tk,acc){return list(qq,1000,tk).then(function(r){acc=acc.concat(r.files);return r.nextPageToken?page(r.nextPageToken,acc):acc;});})(null,[]);
+    return p.then(function(fs){kidsC[id]={t:Date.now(),f:fs};return fs;});}
+  function isDir(f){return f.mimeType===FOLDER;}
+  function extOk(f,hint){var ex=hint.exts;if(!ex||!ex.length)return true;var m=/\.([a-z0-9]+)$/i.exec(String(f.name));return !!m&&ex.indexOf(m[1].toLowerCase())>=0;}
+  function pickIn(fs,hint){var names=(hint.names||[]).map(function(n){return String(n).toLowerCase();}),files=fs.filter(function(f){return !isDir(f);});
+    for(var i=0;i<names.length;i++){var hit=files.filter(function(f){return String(f.name).toLowerCase()===names[i];})[0];if(hit)return hit;}
+    var tk=(hint.tokens||[]).map(function(t){return String(t).toLowerCase();}).filter(Boolean);
+    if(tk.length)return files.filter(function(f){var n=String(f.name).toLowerCase();return extOk(f,hint)&&tk.every(function(t){return n.indexOf(t)>=0;});})[0]||null;
+    return null;}
+  function placesIn(topId,jobsName,shared,hint){var subs=[hint.sub||'Receipts'].concat(SUBN.filter(function(s){return s!==(hint.sub||'Receipts');})),out=[];
+    return kidsOf(topId,shared).then(function(top){
+      var jobs=top.filter(function(f){return isDir(f)&&f.name===jobsName;})[0],p=Promise.resolve();
+      if(jobs&&hint.address)p=kidsOf(jobs.id,shared).then(function(as){var a=as.filter(function(f){return isDir(f)&&sn(f.name)===sn(hint.address);})[0];if(!a)return;
+        return kidsOf(a.id,shared).then(function(ss){subs.forEach(function(s){var f=ss.filter(function(x){return isDir(x)&&x.name===s;})[0];if(f)out.push(f.id);});});});
+      return p.then(function(){subs.forEach(function(s){var f=top.filter(function(x){return isDir(x)&&x.name===s;})[0];if(f)out.push(f.id);});return out;});});}
+  function searchPlaces(ids,shared,hint){var i=0;return (function next(){if(i>=ids.length)return Promise.resolve(null);
+    return kidsOf(ids[i++],shared).then(function(fs){var f=pickIn(fs,hint);return f?f:next();});})();}
+  function findByName(hint){
+    if(!hint||!((hint.names&&hint.names.length)||(hint.tokens&&hint.tokens.length)))return Promise.resolve(null);
+    return rootFolder().then(function(r){return placesIn(r.id,JOBS,false,hint);}).then(function(ids){return searchPlaces(ids,false,hint);}).then(function(f){if(f)return f;
+      return sharedFolder().then(function(fo){if(!fo)return null;markShared(fo);
+        return placesIn(fo.id,'Clients/Jobs',true,hint).then(function(ids){return searchPlaces(ids,true,hint);});});});}
+  function readable(id,hint){
+    var direct=function(){if(!id||blocked[id])return Promise.resolve(null);
+      var step=(tree[id]===1||isShared(id))?Promise.resolve():scanTree().catch(function(){});
+      return step.then(function(){var sh=isShared(id);if(!sh&&tree[id]!==1)return null;
+        return api('GET',API+'/'+encodeURIComponent(id)+'?fields='+encodeURIComponent(FIELDS)).then(J).then(function(f){
+          if(!f||f.trashed||f.mimeType===FOLDER)return null;if(!sh&&!inTree(f))return null;return f;},function(e){if(e&&e.code==='not_found')return null;throw e;});});};
+    return direct().then(function(f){return f||findByName(hint);});}
+
   /* ---------- the Google Drive tools the app already calls (same names and answers as before) ---------- */
   var tools={
     search_files:function(a){var s=String(a.query||'').replace(/\bparentId\s*=\s*'((?:\\.|[^'\\])*)'/g,"'$1' in parents").replace(/\btitle\s+(=|contains)\s/g,'name $1 ');
@@ -2089,11 +2129,12 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
       if(blob.type!==type)blob=new Blob([blob],{type:type});
       return parentOk(a.parentId).then(function(pid){return multipart('POST',UP+'?uploadType=multipart&fields='+encodeURIComponent(FIELDS),{name:title,mimeType:type,parents:[pid],appProperties:{app:TAG}},blob);})
         .then(function(f){if(files&&cacheable(type))files.put('drive:'+f.id,blob).catch(function(){});return out(f);});},
-    download_file_content:function(a){var id=a.fileId;
-      var fromCache=files?files.get('drive:'+id).catch(function(){return null;}):Promise.resolve(null);
+    download_file_content:function(a){var id=a.fileId,hint=a.hint||null;
+      var fromCache=files&&id?files.get('drive:'+id).catch(function(){return null;}):Promise.resolve(null);
       return fromCache.then(function(hit){if(hit)return hit;
-        return check(id).then(function(f){return api('GET',API+'/'+encodeURIComponent(id)+'?alt=media').then(function(r){return r.blob();}).then(function(b){
-          var t=f.mimeType||b.type;if(b.type!==t)b=new Blob([b],{type:t});if(files&&cacheable(t))files.put('drive:'+id,b).catch(function(){});return b;});});})
+        return readable(id,hint).then(function(f){if(!f)throw err('not_found_here','This file is not in TimeRecorderBot or Timetracker shared data');
+          return api('GET',API+'/'+encodeURIComponent(f.id)+'?alt=media').then(function(r){return r.blob();}).then(function(b){
+            var t=f.mimeType||b.type;if(b.type!==t)b=new Blob([b],{type:t});if(files&&cacheable(t)){files.put('drive:'+(id||f.id),b).catch(function(){});}return b;});});})
       .then(function(b){return blobToB64(b).then(function(c){return {content:c,mimeType:b.type};});});},
     trash_file:function(a){return check(a.fileId).then(function(){return api('PATCH',API+'/'+encodeURIComponent(a.fileId)+'?fields=id',JSON.stringify({trashed:true}),{'Content-Type':'application/json'}).then(J);})
       .then(function(){forget(a.fileId);if(files)files.del('drive:'+a.fileId).catch(function(){});Object.keys(fcache).forEach(function(k){if(fcache[k].id===a.fileId)delete fcache[k];});return {ok:true};});},
@@ -2276,8 +2317,8 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
   function relink(){if(relinkChecked)return Promise.resolve();
     return rootFolder().then(function(r){return folder('App',r.id);}).then(function(a){
       return list("name = 'relink map.json' and trashed = false and '"+q(a.id)+"' in parents",5,null,'modifiedTime desc');}).then(function(r){var f=r.files[0];
-      if(!f){relinkChecked=true;return;}var tag=f.id+'@'+(f.modifiedTime||'');if(lsGet('relinked')===tag){relinkChecked=true;return;}
-      return api('GET',API+'/'+encodeURIComponent(f.id)+'?alt=media').then(function(x){return x.json();}).then(function(m){applyRelink(m,tag);lsSet('relinked',tag);relinkChecked=true;scanAt=0;setTimeout(function(){scanTree().catch(function(){});},0);});});}
+      if(!f){relinkChecked=true;return;}var tag=f.id+'@'+(f.modifiedTime||'');if(lsGet('relinked')===tag){var cm=lsJ('relinkmap');if(cm&&cm.files){var raw0='';try{raw0=localStorage.getItem(LS)||'';}catch(e){}if(Object.keys(cm.files).some(function(o){return raw0.indexOf(o)>=0;}))applyRelink(cm,tag);}relinkChecked=true;return;}
+      return api('GET',API+'/'+encodeURIComponent(f.id)+'?alt=media').then(function(x){return x.json();}).then(function(m){applyRelink(m,tag);lsSet('relinked',tag);try{var cmp={};Object.keys(m.files||{}).forEach(function(o){if(m.files[o]&&m.files[o].id)cmp[o]={id:m.files[o].id};});lsSet('relinkmap',JSON.stringify({kind:m.kind,root:m.root,files:cmp}));}catch(e){}relinkChecked=true;scanAt=0;setTimeout(function(){scanTree().catch(function(){});},0);});});}
   function applyRelink(m,tag){if(!m||m.kind!=='timerecorderbot-relink'||!m.files||typeof m.files!=='object')return 0;
     if(m.root&&rootId&&m.root!==rootId)return 0;
     var map=m.files,olds=Object.keys(map).filter(function(o){return map[o]&&map[o].id&&map[o].id!==o;});
@@ -2801,6 +2842,11 @@ function matList(){if(matIdx.ver!==idxVer||matIdx.src!==state.materials){matIdx=
 function matsIn(a,b,cid){const L=matList(),out=[];for(let i=lowIdx(L,a,m=>m.date);i<L.length;i++){const x=L[i];if(x[1].date>=b)break;if(cid===undefined||(x[1].clientId||'')===cid)out.push(x);}return out;}
 function matLine(m){return tDate(m.date)+' | '+(m.supplier||'No supplier')+(m.description?' | '+m.description:'')+' | '+money.format(+m.amount||0)+' incl GST';}
 function invLink(m,id){return ((m.fileId||m.driveId)?` <button type="button" class="inv" data-view="${esc(id)}">${m.fileType==='application/pdf'?'PDF':'Photo'}</button>`:'')+(m.notedId?` <button type="button" class="inv" data-view-noted="${esc(id)}">Noted</button>`:'');}
+function dlHint(m,noted){const c=state.clients[m.clientId],addr=c?c.name:'',ty=m.fileType||'';const exts=ty==='application/pdf'?['pdf']:ty==='image/png'?['png']:ty==='image/webp'?['webp']:['jpg','jpeg'];
+  if(m.invoice||m.role){const nm=[];try{nm.push(invName(m));}catch(e){}if(m.fileName)nm.push(m.fileName);return {names:nm,tokens:m.role?[]:[m.invoice],exts:m.role?null:exts,address:addr,sub:m.role?'Floorplan & photos':'Invoices'};}
+  const nm=[];if(noted){nm.push(rcptName(m,'pdf').replace(/\.pdf$/,'')+(c?' - '+safeName(c.name):'')+' (noted).pdf');return {names:nm,tokens:[],address:addr,sub:'Receipts'};}
+  nm.push(rcptName(m,extOf(ty)));if(extOf(ty)==='jpg')nm.push(rcptName(m,'jpeg'));if(m.fileName)nm.push(m.fileName);
+  return {names:nm,tokens:[dateVal(m.date),(+m.amount||0).toFixed(2),String(m.supplier||'').toLowerCase()],exts,address:addr,sub:'Receipts'};}
 let pdfLib=null;
 function loadPdfJs(){if(pdfLib)return pdfLib;pdfLib=new Promise((res,rej)=>{const sc=document.createElement('script');
   sc.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
@@ -2808,7 +2854,7 @@ function loadPdfJs(){if(pdfLib)return pdfLib;pdfLib=new Promise((res,rej)=>{cons
   sc.onerror=()=>{pdfLib=null;rej(new Error('load'));};document.head.appendChild(sc);});return pdfLib;}
 async function viewFile(id,noted){
   let m=state.materials[id]||state.invfiles[id];if(noted&&m&&m.notedId)m=Object.assign({},m,{driveId:m.notedId,fileId:null,fileType:'application/pdf'});if(!m||!(m.fileId||m.driveId))return;const isInv=!!m.invoice;
-  const fromDrive=!m.fileId&&m.driveId&&m.driveId!=='saved',url=m.fileId?'/_blob/'+m.fileId:'',isPdf=m.fileType==='application/pdf';
+  const fromDrive=!m.fileId&&m.driveId&&m.driveId!=='saved',url=m.fileId?'/_blob/'+m.fileId:'';let isPdf=m.fileType==='application/pdf',mime=m.fileType||'image/jpeg';
   const dUrl=fromDrive?'https://drive.google.com/file/d/'+encodeURIComponent(m.driveId)+'/view':'';
   const v=document.createElement('div');v.className='viewer';
   v.innerHTML=`<div class="vh"><div class="vt">${esc(m.role?jfTitle(m):isInv?m.invoice+' · '+(state.clients[m.clientId]?state.clients[m.clientId].name:''):(m.supplier||'Receipt')+' · '+tDate(m.date)+' · '+money.format(+m.amount||0))}</div>
@@ -2818,13 +2864,14 @@ async function viewFile(id,noted){
   const body=v.querySelector('#v-body');let stop=false;
   v.querySelector('#v-close').addEventListener('click',()=>{stop=true;v.remove();});
   v.querySelector('#v-zoom').addEventListener('click',e=>{const z=body.classList.toggle('zoom');e.target.textContent=z?'Fit':'Zoom';});
-  const fail=(e)=>{body.innerHTML=`<div class="msg">${esc(fromDrive&&e&&e.code?mcpMsg(e,'Couldn\'t load this receipt from Google Drive.'):'Couldn\'t show this file here.')}</div>`+(dUrl?`<div class="msg"><a class="inv" href="${dUrl}" target="_blank" rel="noopener">Open in Google Drive</a></div>`:'')+(isPdf&&url?`<iframe src="${url}" title="Receipt"></iframe>`:'');};
+  const fail=(e)=>{body.innerHTML=`<div class="msg">${esc(fromDrive&&e&&e.code==='not_found_here'?'This file isn\'t in your TimeRecorderBot or Timetracker shared data folders yet, so it can\'t be shown here.':fromDrive&&e&&e.code?mcpMsg(e,'Couldn\'t load this receipt from Google Drive.'):'Couldn\'t show this file here.')}</div>`+(dUrl?`<div class="msg"><a class="inv" href="${dUrl}" target="_blank" rel="noopener">Open in Google Drive</a></div>`:'')+(isPdf&&url?`<iframe src="${url}" title="Receipt"></iframe>`:'');};
   let getBuf;
   if(fromDrive){if(!mcp){fail();return;}
-    getBuf=()=>mcp.callTool(GD,'download_file_content',{fileId:m.driveId},{cache:{staleTime:300000,gcTime:3600000}}).then(r=>{const p=payloadOf(r);if(!p||typeof p.content!=='string')throw {code:'tool_error'};
+    getBuf=()=>mcp.callTool(GD,'download_file_content',{fileId:m.driveId,hint:dlHint(m,noted)},{cache:{staleTime:300000,gcTime:3600000}}).then(r=>{const p=payloadOf(r);if(!p||typeof p.content!=='string')throw {code:'tool_error'};if(p.mimeType==='application/pdf'){isPdf=true;mime=p.mimeType;}else if(/^image\//.test(p.mimeType||'')){isPdf=false;mime=p.mimeType;}
       const bin=atob(p.content);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u.buffer;});}
   else getBuf=()=>fetch(url).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer();});
-  if(!isPdf){try{const buf=await getBuf();if(stop)return;const src=URL.createObjectURL(new Blob([buf],{type:m.fileType||'image/jpeg'}));
+  if(fromDrive){const g0=getBuf;let bp=null;getBuf=()=>bp||(bp=g0());try{await getBuf();}catch(e){if(!stop)fail(e);return;}if(stop)return;}
+  if(!isPdf){try{const buf=await getBuf();if(stop)return;const src=URL.createObjectURL(new Blob([buf],{type:mime}));
       const img=new Image();img.alt='Receipt photo';img.onload=()=>{body.innerHTML='';body.appendChild(img);};img.onerror=()=>fail();img.src=src;}catch(e){if(!stop)fail(e);}return;}
   try{
     const [lib,buf]=await Promise.all([loadPdfJs(),getBuf()]);
@@ -3153,7 +3200,7 @@ function loadPdfLib(){if(pdfLibP)return pdfLibP;pdfLibP=new Promise((res,rej)=>{
   sc.src='https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';sc.onload=()=>res(window.PDFLib);sc.onerror=()=>{pdfLibP=null;rej({code:'pdf'});};document.head.appendChild(sc);});return pdfLibP;}
 async function fileBuffer(m){
   if(m.fileId){const r=await fetch('/_blob/'+m.fileId);if(!r.ok)throw {code:'tool_error'};return r.arrayBuffer();}
-  const r=payloadOf(await mcp.callTool(GD,'download_file_content',{fileId:m.driveId}));if(!r||typeof r.content!=='string')throw {code:'tool_error'};
+  const r=payloadOf(await mcp.callTool(GD,'download_file_content',{fileId:m.driveId,hint:dlHint(m,false)}));if(!r||typeof r.content!=='string')throw {code:'tool_error'};
   const bin=atob(r.content);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u.buffer;}
 /* deleted products are not part of the job: the noted copy of a PDF invoice is made (or remade) by itself, one receipt at a time */
 let noteQ=Promise.resolve();
