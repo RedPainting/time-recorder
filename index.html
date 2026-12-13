@@ -2310,9 +2310,9 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
       .catch(function(e){setBusy(false);ui();var c=e&&e.code;
         if(c!=='declined'&&window.__trMsg)window.__trMsg('Google Drive',c==='server_unavailable'?'Google didn\'t answer. Check your connection and try again.':'Couldn\'t connect to Google Drive. Tap Connect Google Drive to try again.');});}
   var busy=false;function setBusy(v){busy=v;ui();}
-  /* NZ date and time, e.g. "today 5:31 pm" or "Tue 27 Oct, 5:31 pm" */
+  /* NZ date and 24-hour time, e.g. "today 21:22" or "Tue 27 Oct, 07:30" (midnight is 00:05, built by hand so no locale can show "24:xx" or am/pm) */
   function ago(t){var o={timeZone:'Pacific/Auckland'},d=new Date(t);
-    var tm=d.toLocaleTimeString('en-NZ',Object.assign({hour:'numeric',minute:'2-digit',hour12:true},o)).replace(/\s?([ap])\.?m\.?/i,' $1m').toLowerCase();
+    var nz=new Intl.DateTimeFormat('en-NZ',Object.assign({hour:'2-digit',minute:'2-digit',hourCycle:'h23'},o)).formatToParts(d),pv=function(k){var x=nz.filter(function(q){return q.type===k;})[0];return x?x.value:'00';},tm=('0'+pv('hour')).slice(-2)+':'+('0'+pv('minute')).slice(-2);if(tm.slice(0,2)==='24')tm='00'+tm.slice(2);
     var dk=function(x){return x.toLocaleDateString('en-NZ',Object.assign({year:'numeric',month:'numeric',day:'numeric'},o));};
     if(dk(d)===dk(new Date()))return 'today '+tm;if(dk(d)===dk(new Date(Date.now()-86400000)))return 'yesterday '+tm;
     return d.toLocaleDateString('en-NZ',Object.assign({weekday:'short',day:'numeric',month:'short'},o)).replace(/,/g,'')+', '+tm;}
@@ -2685,7 +2685,7 @@ function gstDiv(L,cls){if(!(L.ex>0))return '';const rs=[...L.rates].filter(r=>r>
   const P=L.list&&!L.noPer?gstParts(L.list):[];
   const gRows=P.length>1?P.map(x=>row('GST 15% ('+perTxt(x.p)+')',money.format(r2(x.v)))).join(''):row('GST 15%'+(P.length?' ('+perTxt(P[0].p)+')':''),money.format(g));
   return `<div class="gst${cls?' '+cls:''}">`+row(hrs(L.h)+(rs.length===1?' × '+money.format(rs[0]):''),money.format(e2))+gRows+row('Total incl GST',money.format(Math.round((e2+g)*100)/100),'gt')+'</div>';}
-function tClock(t){const d=new Date(t);return d.getHours()+':'+pad(d.getMinutes());}
+function tClock(t){const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes());} /* 24-hour HH:MM */
 function tDate(t){const d=new Date(t);return pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear();}
 function cap(s){return s.charAt(0).toUpperCase()+s.slice(1);}
 function normItems(a){return Array.isArray(a)?a.map(i=>{const o={name:String((i&&i.name)||'').trim(),colour:String((i&&i.colour)||'').trim(),qty:+(i&&i.qty)||1};const pr=parseFloat(i&&i.price);if(isFinite(pr)&&pr>=0)o.price=Math.round(pr*100)/100;const fu=parseFloat(i&&i.full);if(o.price!=null&&isFinite(fu)&&fu-o.price>0.004)o.full=Math.round(fu*100)/100;return o;}).filter(i=>i.name):[];}
