@@ -1985,7 +1985,7 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
 
   /* ---------- Drive REST v3 ---------- */
   function api(method,url,body,headers,again){
-    if(method!=='GET'&&touchesShared(url,body))return Promise.reject(err('read_only','The Timetracker shared data folder is read only, so nothing is saved there'));
+    /* writes are only ever made to files inside the TimeRecorderBot folder (checked in check) */
     if(navigator.onLine===false)return Promise.reject(err('server_unavailable','offline'));
     return getToken().then(function(t){
       return fetch(url,{method:method,headers:Object.assign({Authorization:'Bearer '+t},headers||{}),body:body}).catch(function(e){throw err('server_unavailable',String(e&&e.message||e));})
@@ -2026,7 +2026,6 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
     return scanP;}
   /* safety check: only ever touch files inside the TimeRecorderBot folder */
   function check(id){if(!id||typeof id!=='string')return Promise.reject(err('tool_error','no file id'));
-    if(isShared(id))return Promise.reject(err('not_app_file','That file is in the read-only Timetracker shared data folder, so it is left alone'));
     if(blocked[id])return Promise.reject(err('not_app_file','This file is not in the TimeRecorderBot folder, so it is left alone'));
     var known=tree[id]?Promise.resolve():scanTree();
     return known.then(function(){if(!tree[id])throw err('not_app_file','This file is not in the TimeRecorderBot folder, so it is left alone');
@@ -2069,16 +2068,15 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
   function cacheable(t){return !/json|text\/plain|text\/csv|text\/html/.test(t||'');}
 
 
-  /* ---------- reading receipts, invoices and photos (GET only, nothing is ever written here) ----------
-     1. the copy already kept on this phone  2. the file id, when it is inside TimeRecorderBot or already known as part of the read-only
-     "Timetracker shared data" folder  3. the same file found by name: first in TimeRecorderBot (Clients-Jobs/<address>/Receipts, Invoices,
-     Floorplan & photos, then Receipts and Invoices at the top), then in "Timetracker shared data" (Clients/Jobs/<address>/..., then the top).
-     An id that is in neither folder is never asked about. Anything that is found is kept on this phone for next time. */
+  /* ---------- reading receipts, invoices and photos (GET only, nothing is ever written here; only inside the TimeRecorderBot folder) ----------
+     1. the copy already kept on this phone  2. the file id, when it is inside TimeRecorderBot
+     3. the same file found by name in TimeRecorderBot (Clients-Jobs/<address>/Receipts, Invoices, Floorplan & photos, then Receipts and Invoices at the top).
+     Anything that is found is kept on this phone for next time. */
   var SUBN=['Receipts','Invoices','Floorplan & photos'],kidsC={};
   function sn(s){return String(s||'').replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ').trim().toLowerCase();}
-  function kidsOf(id,shared){var c=kidsC[id];if(c&&Date.now()-c.t<300000)return Promise.resolve(c.f);
+  function kidsOf(id){var c=kidsC[id];if(c&&Date.now()-c.t<300000)return Promise.resolve(c.f);
     var qq="'"+q(id)+"' in parents and trashed = false";
-    var p=shared?listShared(qq):(function page(tk,acc){return list(qq,1000,tk).then(function(r){acc=acc.concat(r.files);return r.nextPageToken?page(r.nextPageToken,acc):acc;});})(null,[]);
+    var p=(function page(tk,acc){return list(qq,1000,tk).then(function(r){acc=acc.concat(r.files);return r.nextPageToken?page(r.nextPageToken,acc):acc;});})(null,[]);
     return p.then(function(fs){kidsC[id]={t:Date.now(),f:fs};return fs;});}
   function isDir(f){return f.mimeType===FOLDER;}
   function extOk(f,hint){var ex=hint.exts;if(!ex||!ex.length)return true;var m=/\.([a-z0-9]+)$/i.exec(String(f.name));return !!m&&ex.indexOf(m[1].toLowerCase())>=0;}
@@ -2087,25 +2085,23 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
     var tk=(hint.tokens||[]).map(function(t){return String(t).toLowerCase();}).filter(Boolean);
     if(tk.length)return files.filter(function(f){var n=String(f.name).toLowerCase();return extOk(f,hint)&&tk.every(function(t){return n.indexOf(t)>=0;});})[0]||null;
     return null;}
-  function placesIn(topId,jobsName,shared,hint){var subs=[hint.sub||'Receipts'].concat(SUBN.filter(function(s){return s!==(hint.sub||'Receipts');})),out=[];
-    return kidsOf(topId,shared).then(function(top){
+  function placesIn(topId,jobsName,hint){var subs=[hint.sub||'Receipts'].concat(SUBN.filter(function(s){return s!==(hint.sub||'Receipts');})),out=[];
+    return kidsOf(topId).then(function(top){
       var jobs=top.filter(function(f){return isDir(f)&&f.name===jobsName;})[0],p=Promise.resolve();
-      if(jobs&&hint.address)p=kidsOf(jobs.id,shared).then(function(as){var a=as.filter(function(f){return isDir(f)&&sn(f.name)===sn(hint.address);})[0];if(!a)return;
-        return kidsOf(a.id,shared).then(function(ss){subs.forEach(function(s){var f=ss.filter(function(x){return isDir(x)&&x.name===s;})[0];if(f)out.push(f.id);});});});
+      if(jobs&&hint.address)p=kidsOf(jobs.id).then(function(as){var a=as.filter(function(f){return isDir(f)&&sn(f.name)===sn(hint.address);})[0];if(!a)return;
+        return kidsOf(a.id).then(function(ss){subs.forEach(function(s){var f=ss.filter(function(x){return isDir(x)&&x.name===s;})[0];if(f)out.push(f.id);});});});
       return p.then(function(){subs.forEach(function(s){var f=top.filter(function(x){return isDir(x)&&x.name===s;})[0];if(f)out.push(f.id);});return out;});});}
-  function searchPlaces(ids,shared,hint){var i=0;return (function next(){if(i>=ids.length)return Promise.resolve(null);
-    return kidsOf(ids[i++],shared).then(function(fs){var f=pickIn(fs,hint);return f?f:next();});})();}
+  function searchPlaces(ids,hint){var i=0;return (function next(){if(i>=ids.length)return Promise.resolve(null);
+    return kidsOf(ids[i++]).then(function(fs){var f=pickIn(fs,hint);return f?f:next();});})();}
   function findByName(hint){
     if(!hint||!((hint.names&&hint.names.length)||(hint.tokens&&hint.tokens.length)))return Promise.resolve(null);
-    return rootFolder().then(function(r){return placesIn(r.id,JOBS,false,hint);}).then(function(ids){return searchPlaces(ids,false,hint);}).then(function(f){if(f)return f;
-      return sharedFolder().then(function(fo){if(!fo)return null;markShared(fo);
-        return placesIn(fo.id,'Clients/Jobs',true,hint).then(function(ids){return searchPlaces(ids,true,hint);});});});}
+    return rootFolder().then(function(r){return placesIn(r.id,JOBS,hint);}).then(function(ids){return searchPlaces(ids,hint);});}
   function readable(id,hint){
     var direct=function(){if(!id||blocked[id])return Promise.resolve(null);
-      var step=(tree[id]===1||isShared(id))?Promise.resolve():scanTree().catch(function(){});
-      return step.then(function(){var sh=isShared(id);if(!sh&&tree[id]!==1)return null;
+      var step=tree[id]===1?Promise.resolve():scanTree().catch(function(){});
+      return step.then(function(){if(tree[id]!==1)return null;
         return api('GET',API+'/'+encodeURIComponent(id)+'?fields='+encodeURIComponent(FIELDS)).then(J).then(function(f){
-          if(!f||f.trashed||f.mimeType===FOLDER)return null;if(!sh&&!inTree(f))return null;return f;},function(e){if(e&&e.code==='not_found')return null;throw e;});});};
+          if(!f||f.trashed||f.mimeType===FOLDER||!inTree(f))return null;return f;},function(e){if(e&&e.code==='not_found')return null;throw e;});});};
     return direct().then(function(f){return f||findByName(hint);});}
 
   /* ---------- the Google Drive tools the app already calls (same names and answers as before) ---------- */
@@ -2132,7 +2128,7 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
     download_file_content:function(a){var id=a.fileId,hint=a.hint||null;
       var fromCache=files&&id?files.get('drive:'+id).catch(function(){return null;}):Promise.resolve(null);
       return fromCache.then(function(hit){if(hit)return hit;
-        return readable(id,hint).then(function(f){if(!f)throw err('not_found_here','This file is not in TimeRecorderBot or Timetracker shared data');
+        return readable(id,hint).then(function(f){if(!f)throw err('not_found_here','This file is not in TimeRecorderBot');
           return api('GET',API+'/'+encodeURIComponent(f.id)+'?alt=media').then(function(r){return r.blob();}).then(function(b){
             var t=f.mimeType||b.type;if(b.type!==t)b=new Blob([b],{type:t});if(files&&cacheable(t)){files.put('drive:'+(id||f.id),b).catch(function(){});}return b;});});})
       .then(function(b){return blobToB64(b).then(function(c){return {content:c,mimeType:b.type};});});},
@@ -2154,108 +2150,6 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
     listTools:function(){return Promise.resolve({fileArgs:true,tools:Object.keys(tools)});}
   };
 
-  /* ---------- READ ONLY: Xero invoices from the "Timetracker shared data" folder (the Claude app saves xero-invoices.json there).
-     Only GET requests ever go to that folder or its files: api() refuses any other request that names them, check() refuses their ids,
-     and they are never added to the TimeRecorderBot tree, so no save, move or bin can reach them. Nothing else of the Claude app is opened. */
-  var SHARED='Timetracker shared data',XFILE='xero-invoices.json',XGFILE='xero-gst-periods.json';
-  var SHARED_SHA='dbaa0aeb1fea486a04b457c5f1c933c6ca0ac29cd03c1d23c85f040d68012488'; /* SHA-256 of that folder's id: picks it by id without writing the id here */
-  var xids=lsJ('xids')||{};
-  function isShared(id){return !!id&&(xids[id]===1||(typeof sfids==='object'&&sfids&&sfids[id]===1));}
-  function touchesShared(url,body){var b=typeof body==='string'?body:'';for(var id in xids){if(String(url).indexOf(id)>=0||(b&&b.indexOf(id)>=0))return true;}
-    var m=/\/files\/([^/?]+)/.exec(String(url));if(m&&isShared(decodeURIComponent(m[1])))return true;
-    if(sfids)for(var id2 in sfids){if(String(url).indexOf(id2)>=0)return true;}return false;}
-  function sharedFolder(){var u=API+'?spaces=drive&fields='+encodeURIComponent('files(id,name,mimeType,parents,trashed)')+'&pageSize=10&q='+encodeURIComponent("name = '"+q(SHARED)+"' and mimeType = '"+FOLDER+"' and trashed = false and 'root' in parents");
-    return api('GET',u).then(J).then(function(r){var fs=(r.files||[]).filter(function(x){return x&&!x.trashed&&x.mimeType===FOLDER;});if(!fs.length)return null;
-      return Promise.all(fs.map(function(x){return sha(x.id);})).then(function(h){var i=h.indexOf(SHARED_SHA);return fs[i>=0?i:0];});});}
-  var xP=null,xAt=0;
-  function readXero(force){if(xP)return xP;
-    if(!READY||!connected())return Promise.reject(err('server_not_connected'));
-    if(navigator.onLine===false)return Promise.reject(err('server_unavailable','offline'));
-    if(!force&&Date.now()-xAt<5*60000)return Promise.resolve(null);
-    var A=function(n,a){var f=window[n];if(typeof f==='function')try{f(a[0],a[1]);}catch(e){}};
-    var fid='';
-    xP=getToken().then(sharedFolder).then(function(fo){if(!fo)throw err('not_found','no "'+SHARED+'" folder in My Drive');fid=fo.id;
-        if(!xids[fo.id]){xids[fo.id]=1;lsSet('xids',JSON.stringify(xids));}
-        var u=API+'?spaces=drive&fields='+encodeURIComponent('files(id,name,mimeType,modifiedTime,parents,trashed)')+'&pageSize=5&orderBy='+encodeURIComponent('modifiedTime desc')+'&q='+encodeURIComponent("name = '"+q(XFILE)+"' and '"+q(fo.id)+"' in parents and trashed = false");
-        return api('GET',u).then(J);})
-      .then(function(r){var f=((r&&r.files)||[]).filter(function(x){return x&&!x.trashed;})[0];if(!f)throw err('not_found','no '+XFILE+' in the shared folder yet');
-        if(!xids[f.id]){xids[f.id]=1;lsSet('xids',JSON.stringify(xids));}
-        return api('GET',API+'/'+encodeURIComponent(f.id)+'?alt=media').then(function(x){return x.text();}).then(function(tx){return {tx:tx,f:f};});})
-      .then(function(o){xP=null;xAt=Date.now();var d;try{d=JSON.parse(o.tx);}catch(e){throw err('tool_error',XFILE+' could not be read (not valid JSON)');}
-        A('__trXeroIn',[d,{fileTime:o.f.modifiedTime||''}]);
-        /* also xero-gst-periods.json (Xero costs and GST per GST period), read only (GET only). Missing or unreadable: quietly keep the current behaviour */
-        var u2=API+'?spaces=drive&fields='+encodeURIComponent('files(id,name,mimeType,modifiedTime,parents,trashed)')+'&pageSize=5&orderBy='+encodeURIComponent('modifiedTime desc')+'&q='+encodeURIComponent("name = '"+q(XGFILE)+"' and '"+q(fid)+"' in parents and trashed = false");
-        return api('GET',u2).then(J).then(function(r){var g=((r&&r.files)||[]).filter(function(x){return x&&!x.trashed;})[0];
-            if(!g){A('__trXeroGstIn',[null,{missing:true}]);return;}
-            if(!xids[g.id]){xids[g.id]=1;lsSet('xids',JSON.stringify(xids));}
-            return api('GET',API+'/'+encodeURIComponent(g.id)+'?alt=media').then(function(x){return x.text();}).then(function(tx){var gd=null;try{gd=JSON.parse(tx);}catch(e){gd=null;}
-              if(gd)A('__trXeroGstIn',[gd,{fileTime:g.modifiedTime||''}]);});})
-          .catch(function(){}).then(function(){return d;});})
-      .catch(function(e){xP=null;xAt=Date.now();A('__trXeroErr',[(e&&e.code)||'error',(e&&e.message)||'']);throw e;});
-    return xP;}
-
-  /* ---------- READ ONLY: Refresh from "Timetracker shared data" (the Claude app saves a full copy of its data there on every backup).
-     GET requests only: README.txt, timetracker-data.json, the two Xero files, and a list (names and links only) of the files in
-     Clients/Jobs/<address>/Receipts, Invoices and Floorplan & photos and the top Receipts and Invoices folders. Every folder and file seen
-     there is remembered as read only (xids / sfids), so api() refuses any non-GET request naming it and check() refuses its id.
-     Nothing is copied or downloaded into TimeRecorderBot; the receipts stay where they are and the app links to them. */
-  var DFILE='timetracker-data.json',RFILE='README.txt',sfids=lsJ('sfids')||{},sfT=null;
-  function markShared(f){if(!f||!f.id)return;var isF=f.mimeType===FOLDER;
-    if(isF||f.name===DFILE||f.name===RFILE||f.name===XFILE||f.name===XGFILE){if(!xids[f.id]){xids[f.id]=1;lsSet('xids',JSON.stringify(xids));}}
-    else if(!sfids[f.id]){sfids[f.id]=1;clearTimeout(sfT);sfT=setTimeout(function(){lsSet('sfids',JSON.stringify(sfids));},300);}}
-  var SFIELDS='nextPageToken,files(id,name,mimeType,modifiedTime,size,webViewLink,parents,trashed)';
-  function listShared(qq){var acc=[];
-    function page(tk){var u=API+'?spaces=drive&fields='+encodeURIComponent(SFIELDS)+'&pageSize=1000&q='+encodeURIComponent(qq)+(tk?'&pageToken='+encodeURIComponent(tk):'');
-      return api('GET',u).then(J).then(function(r){(r.files||[]).forEach(function(f){if(f&&!f.trashed){markShared(f);acc.push(f);}});return r.nextPageToken&&acc.length<20000?page(r.nextPageToken):acc;});}
-    return page(null);}
-  function inAny(ids){return '('+ids.map(function(id){return "'"+q(id)+"' in parents";}).join(' or ')+') and trashed = false';}
-  function listIn(ids){var all=[],p=Promise.resolve();for(var i=0;i<ids.length;i+=20)(function(ch){p=p.then(function(){return listShared(inAny(ch)).then(function(fs){all.push.apply(all,fs);});});})(ids.slice(i,i+20));return p.then(function(){return all;});}
-  function getText(f){return api('GET',API+'/'+encodeURIComponent(f.id)+'?alt=media').then(function(r){return r.text();});}
-  function linkOf(f){return f.webViewLink||(f.mimeType===FOLDER?'https://drive.google.com/drive/folders/'+f.id:'https://drive.google.com/file/d/'+f.id+'/view');}
-  /* the list of shared files: path ("Clients/Jobs/<address>/Receipts/<file>") -> id, link; metadata only */
-  function sharedIndex(top){var cj=top.filter(function(f){return f.mimeType===FOLDER&&f.name==='Clients/Jobs';})[0];
-    var tops=top.filter(function(f){return f.mimeType===FOLDER&&(f.name==='Receipts'||f.name==='Invoices');});
-    var idx={at:Date.now(),jobs:{},files:{},n:0},where={};
-    function addFile(f,path){idx.files[path.toLowerCase()]={id:f.id,link:linkOf(f),name:f.name,type:f.mimeType||'',mt:f.modifiedTime||''};idx.n++;}
-    tops.forEach(function(f){where[f.id]={path:f.name,top:true};});
-    var addr=cj?listShared("'"+q(cj.id)+"' in parents and trashed = false"):Promise.resolve([]);
-    return addr.then(function(as){var aids=[];
-      as.forEach(function(a){if(a.mimeType!==FOLDER){addFile(a,'Clients/Jobs/'+a.name);return;}aids.push(a.id);idx.jobs[a.name.toLowerCase()]={name:a.name,id:a.id,link:linkOf(a),subs:{}};where[a.id]={path:'Clients/Jobs/'+a.name,job:a.name.toLowerCase()};});
-      return listIn(aids);}).then(function(subs){var sids=Object.keys(where).filter(function(id){return where[id].top;});
-      subs.forEach(function(s){var p=(s.parents||[]).map(function(x){return where[x];}).filter(Boolean)[0];if(!p)return;
-        if(s.mimeType!==FOLDER){addFile(s,p.path+'/'+s.name);return;}
-        idx.jobs[p.job].subs[s.name]={id:s.id,link:linkOf(s),n:0};where[s.id]={path:p.path+'/'+s.name,job:p.job,sub:s.name};sids.push(s.id);});
-      return listIn(sids);}).then(function(fs){fs.forEach(function(f){var p=(f.parents||[]).map(function(x){return where[x];}).filter(Boolean)[0];if(!p||f.mimeType===FOLDER)return;
-        addFile(f,p.path+'/'+f.name);if(p.job&&p.sub&&idx.jobs[p.job].subs[p.sub])idx.jobs[p.job].subs[p.sub].n++;});
-      return idx;});}
-  /* o.last = the modified times of the 3 files at the last refresh; o.force = a tap (always read the files again);
-     o.index(changed) -> true when the list of receipts/invoices/photos should be read again */
-  var shP=null;
-  function readShared(o){o=o||{};if(shP)return shP;
-    if(!READY||!connected())return Promise.reject(err('server_not_connected'));
-    if(navigator.onLine===false)return Promise.reject(err('server_unavailable','offline'));
-    var res={files:{},sig:{},readme:null,data:null,xero:null,xgst:null,index:null,changed:false};
-    shP=getToken().then(sharedFolder).then(function(fo){if(!fo)throw err('not_found','no "'+SHARED+'" folder in My Drive');markShared(fo);res.folder={id:fo.id,link:linkOf(fo)};
-        return listShared("'"+q(fo.id)+"' in parents and trashed = false");})
-      .then(function(top){res.top=top.length;
-        var by=function(n){return top.filter(function(f){return f.name===n&&f.mimeType!==FOLDER;}).sort(function(a,b){return String(b.modifiedTime).localeCompare(String(a.modifiedTime));})[0]||null;};
-        var rd=by(RFILE),df=by(DFILE),xf=by(XFILE),gf=by(XGFILE),last=o.last||{};
-        res.files={readme:rd,data:df,xero:xf,xgst:gf};res.sig={d:df?df.modifiedTime||df.id:'',x:xf?xf.modifiedTime||xf.id:'',g:gf?gf.modifiedTime||gf.id:''};
-        res.changed=res.sig.d!==last.d||res.sig.x!==last.x||res.sig.g!==last.g;
-        var p=Promise.resolve();
-        /* 1. README.txt first (it explains the layout); kept on this phone, read again only when it changes */
-        if(rd)p=p.then(function(){var at=lsGet('readmeAt');if(at===String(rd.modifiedTime)&&lsGet('readme')){res.readme=lsGet('readme');return;}
-          return getText(rd).then(function(t){res.readme=String(t||'');try{lsSet('readme',res.readme.slice(0,30000));lsSet('readmeAt',String(rd.modifiedTime||''));}catch(e){}},function(){res.readme=null;});});
-        /* 2. the data and Xero files, only when they changed (or on a tap) */
-        var want=function(f,k){return f&&(o.force||res.sig[k]!==last[k]||(o.need&&o.need[k]));};
-        if(want(df,'d'))p=p.then(function(){return getText(df).then(function(t){try{res.data=JSON.parse(t);}catch(e){throw err('bad_data',DFILE+' could not be read (not valid JSON)');}});});
-        if(want(xf,'x'))p=p.then(function(){return getText(xf).then(function(t){try{res.xero=JSON.parse(t);}catch(e){res.xeroBad=true;}});});
-        if(want(gf,'g'))p=p.then(function(){return getText(gf).then(function(t){try{res.xgst=JSON.parse(t);}catch(e){res.xgst=null;}},function(){});});
-        /* 3. links to the receipts, invoices and photos (names and links only) */
-        p=p.then(function(){if(!o.index||!o.index(res.changed))return;return sharedIndex(top).then(function(ix){res.index=ix;});});
-        return p;})
-      .then(function(){shP=null;return res;},function(e){shP=null;throw e;});
-    return shP;}
   /* READ ONLY here: TimeRecorderBot → App → xero-snapshot.json (fresh Xero figures put there; the app only ever reads it) */
   var SNAP='xero-snapshot.json';
   function readSnapshot(){if(!READY||!connected())return Promise.reject(err('server_not_connected'));
@@ -2400,9 +2294,9 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
     db:{collection:function(){coll=collection;return coll;}},
     user:{id:function(){return onP.then(function(){return 'drive';});}},
     whenConnected:onP,hasToken:function(){return tokenOk()&&!need;},
-    readXero:function(){return readXero(true);},connected:function(){return connected();},
-    readShared:function(o){return readShared(o);},readSnapshot:function(){return readSnapshot();},idle:idle,syncing:function(){return syncing;},
-    safety:function(label){return safety(readLocal(),label);},sharedIds:function(){return Object.keys(xids).concat(Object.keys(sfids));}};
+    connected:function(){return connected();},
+    readSnapshot:function(){return readSnapshot();},idle:idle,syncing:function(){return syncing;},
+    safety:function(label){return safety(readLocal(),label);}};
   function connect(){
     if(!READY){window.__trMsg&&window.__trMsg('Google Drive','Google Drive isn\'t set up in this copy of the app yet. It needs a Google client ID first (see GOOGLE_CLIENT_ID at the top of index.html).');return;}
     var first=lsGet('on')!=='1'||!granted();
@@ -2795,25 +2689,6 @@ function normItems(a){return Array.isArray(a)?a.map(i=>{const o={name:String((i&
 let pnCache=null,pnSrc=null;
 function pnMap(){const d=state.meta.pnames;if(d!==pnSrc){pnSrc=d;pnCache={};((d&&d.list)||[]).forEach(r=>{if(Array.isArray(r)&&r[0]&&r[1])pnCache[String(r[0]).trim().toLowerCase()]=String(r[1]);});}return pnCache;}
 function simpleName(n){const k=String(n||'').trim().toLowerCase();return pnMap()[k]||n;}
-const pnTried=new Set();let pnBusy=false,pnT=null;
-function pnSchedule(){clearTimeout(pnT);pnT=setTimeout(pnRun,4000);}
-async function pnRun(){if(pnBusy||!sampleFn||!coll)return;const have=pnMap();const todo=[];
-  Object.values(state.materials).forEach(m=>(Array.isArray(m.items)?m.items:[]).forEach(i=>{const raw=String((i&&i.name)||'').trim(),k=raw.toLowerCase();
-    if(raw&&!have[k]&&!pnTried.has(k)&&!todo.some(x=>x.toLowerCase()===k))todo.push(raw);}));
-  if(!todo.length)return;pnBusy=true;
-  try{for(let i=0;i<todo.length;i+=40){const part=todo.slice(i,i+40);part.forEach(x=>pnTried.add(x.toLowerCase()));
-      const known=[...new Set(Object.values(pnMap()))].slice(0,150);
-      const prompt=`These are product lines copied from supplier invoices of a painting business in New Zealand (mostly Dulux NZ, also Resene and hardware stores). Rewrite each one as a short, simple product name, the way the manufacturer names it on its own website.
-Rules: brand + product range + finish/sheen, then the can or pack size at the end if one is printed (e.g. 4L, 10L, 1L, 230mm). Use the official spelling of the range (Dulux: Wash&Wear, Aquanamel, Weathershield, Precision, 1Step, Ceiling White, Professional...). Write out finishes: Low Sheen, Semi Gloss, Gloss, Matt, Flat, Satin. Leave out stock codes, base names (e.g. "Base A", "White Base", "Extra Deep Base", "Accent"), tint/RSN codes, colour names and words like "ACRYLIC" only when they are not part of the official name. For things that are not paint (tape, rollers, brushes, filler, accessories) give a plain short name, e.g. "Masking tape 24mm", "Roller sleeve 230mm". Normal capitals, not all caps. If the same product appears twice with different spelling, give both the exact same name. Reuse one of these existing names when it is the same product: ${JSON.stringify(known)}.
-Answer with ONLY JSON, no other text: {"names":["...", ...]} with exactly one name per line, in the same order.
-Lines: ${JSON.stringify(part)}`;
-      let r;try{r=await sampleFn.json(prompt,{modelTier:'default',cache:false});}catch(e){if(e&&e.code==='invalid_json'&&scanJson(e.text))r=scanJson(e.text);else throw e;}
-      const out=r&&Array.isArray(r.names)?r.names:[];if(out.length!==part.length)continue;
-      const cur=((state.meta.pnames&&state.meta.pnames.list)||[]).slice();
-      part.forEach((raw,j)=>{const nm=String(out[j]||'').trim();if(nm&&nm.length<=80)cur.push([raw,nm]);});
-      put('meta','pnames',{list:cur,at:Date.now()});}}
-  catch(e){console.warn('simple names failed',e&&e.code);}
-  finally{pnBusy=false;}}
 function itemTxt(i){return simpleName(i.name)+(i.colour?' ('+i.colour+')':'')+(i.qty>1?' x'+(Math.round(i.qty*100)/100):'');}
 function productsOf(m){if(Array.isArray(m.items)&&m.items.length)return m.items.map(itemTxt);return String(m.description||'').replace(/\(\s*inv[^)]*\)/ig,'').replace(/ · receipt in Xero INV-\d+/ig,'').split(/\s*[,;]\s*/).map(x=>x.trim()).filter(Boolean).map(cap);}
 function prodHtml(m){const p=productsOf(m);return p.length?`<span class="mp">${p.map(x=>`<span>${esc(x)}</span>`).join('')}</span>`:'';}
@@ -2871,7 +2746,7 @@ async function viewFile(id,noted){
   const body=v.querySelector('#v-body');let stop=false;
   v.querySelector('#v-close').addEventListener('click',()=>{stop=true;v.remove();});
   v.querySelector('#v-zoom').addEventListener('click',e=>{const z=body.classList.toggle('zoom');e.target.textContent=z?'Fit':'Zoom';});
-  const fail=(e)=>{body.innerHTML=`<div class="msg">${esc(fromDrive&&e&&e.code==='not_found_here'?'This file isn\'t in your TimeRecorderBot or Timetracker shared data folders yet, so it can\'t be shown here.':fromDrive&&e&&e.code?mcpMsg(e,'Couldn\'t load this receipt from Google Drive.'):'Couldn\'t show this file here.')}</div>`+(dUrl?`<div class="msg"><a class="inv" href="${dUrl}" target="_blank" rel="noopener">Open in Google Drive</a></div>`:'')+(isPdf&&url?`<iframe src="${url}" title="Receipt"></iframe>`:'');};
+  const fail=(e)=>{body.innerHTML=`<div class="msg">${esc(fromDrive&&e&&e.code==='not_found_here'?'This file isn\'t in your TimeRecorderBot folder yet, so it can\'t be shown here.':fromDrive&&e&&e.code?mcpMsg(e,'Couldn\'t load this receipt from Google Drive.'):'Couldn\'t show this file here.')}</div>`+(dUrl?`<div class="msg"><a class="inv" href="${dUrl}" target="_blank" rel="noopener">Open in Google Drive</a></div>`:'')+(isPdf&&url?`<iframe src="${url}" title="Receipt"></iframe>`:'');};
   let getBuf;
   if(fromDrive){if(!mcp){fail();return;}
     getBuf=()=>mcp.callTool(GD,'download_file_content',{fileId:m.driveId,hint:dlHint(m,noted)},{cache:{staleTime:300000,gcTime:3600000}}).then(r=>{const p=payloadOf(r);if(!p||typeof p.content!=='string')throw {code:'tool_error'};if(p.mimeType==='application/pdf'){isPdf=true;mime=p.mimeType;}else if(/^image\//.test(p.mimeType||'')){isPdf=false;mime=p.mimeType;}
@@ -2940,7 +2815,7 @@ function renderMatOverview(){
   let notInv=0,notInvAmt=0;
   list.forEach(([,m])=>{const v=+m.amount||0;if(!m.xeroInvoice&&m.clientId){notInv++;notInvAmt+=v;}});
   const need=Object.entries(state.materials).filter(([,m])=>(m.fileId||m.driveId)&&!Array.isArray(m.items));
-  const L=[];if(need.length&&sampleFn)L.push(`<button class="btn" id="mo-items">Read products from ${need.length} receipt${need.length>1?'s':''}</button>`);
+  const L=[];
   if(notInv){const DN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
     const rows=list.filter(([,m])=>!m.xeroInvoice&&m.clientId).map(([id,m])=>{const d=new Date(m.date);
       return `<button class="mitem" data-mat="${id}"><span class="mleft"><span><span class="ms">${esc(m.supplier||'No supplier')}</span><span class="md">${esc(DN[d.getDay()]+' '+d.getDate()+' '+MON[d.getMonth()])}</span></span><span class="md" style="margin:2px 0 0">${esc((state.clients[m.clientId]?state.clients[m.clientId].name+' · ':'')+'Invoice week '+isoWeek(effWeek(m)))}</span>${prodHtml(m)}</span><span class="ma">${esc(money.format(+m.amount||0))}</span></button>`;}).join('');
@@ -2976,7 +2851,6 @@ function renderProducts(){const q=($('#mp-q').value||'').trim().toLowerCase();co
   const groups=Object.values(g).sort((a,b)=>a.name.localeCompare(b.name));
   const needP=Object.entries(state.materials).filter(([,m])=>(m.fileId||m.driveId)&&(!Array.isArray(m.items)||(m.items.length&&m.items.every(i=>i.price==null))));
   const L=[];
-  if(needP.length&&sampleFn)L.push(`<button class="btn" id="mp-read">Read products and prices from ${needP.length} receipt${needP.length>1?'s':''}</button>`);
   if(!rows.length){L.push('<div class="owed none" style="color:var(--muted)">No products yet. Products appear here once receipts have been scanned or read.</div>');$('#mp-out').innerHTML=L.join('');return;}
   if(!groups.length){L.push('<div class="owed none" style="color:var(--muted)">Nothing found for "'+esc(q)+'".</div>');$('#mp-out').innerHTML=L.join('');return;}
   const DN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -3024,11 +2898,7 @@ function partLines(items){return (items||[]).filter(i=>i&&i.name&&i.full!=null&&
 function delAdd(m,items){const L=(m.delItems||[]).slice();items.forEach(i=>{const n=String((i&&i.name)||'').trim().toLowerCase();if(n&&!L.includes(n))L.push(n);});return L;}
 /* two taps to delete: the first tap arms the button, the second deletes */
 function armTap(btn,label){if(btn.classList.contains('armed'))return true;btn.classList.add('armed');const old=btn.textContent;btn.textContent=label;setTimeout(()=>{if(btn.isConnected){btn.classList.remove('armed');btn.textContent=old;}},3000);return false;}
-$('#mp-out').addEventListener('click',async ev=>{const rb=ev.target.closest('#mp-read');if(rb){if(window.__itemsBusy)return;window.__itemsBusy=true;rb.disabled=true;
-    const need=Object.entries(state.materials).filter(([,m])=>(m.fileId||m.driveId)&&(!Array.isArray(m.items)||(m.items.length&&m.items.every(i=>i.price==null))));let ok=0,bad=0;
-    for(let i=0;i<need.length;i++){toast('Reading receipt '+(i+1)+' of '+need.length+'…');const [id,m]=need[i];
-      try{const it=await readItems(m);put('material',id,Object.assign({},state.materials[id]||m,{items:it}));ok++;}catch(e){console.warn('items failed',id,e);bad++;}}
-    window.__itemsBusy=false;toast(ok+' receipts read'+(bad?', '+bad+' could not be read':''));renderMaterials();return;}
+$('#mp-out').addEventListener('click',ev=>{
   const dl=ev.target.closest('[data-del-line]');if(dl){if(!armTap(dl,'Delete?'))return;const id=dl.dataset.delLine,ix=+dl.dataset.ix,m=state.materials[id];
     if(m&&Array.isArray(m.items)&&m.items[ix]&&m.items[ix].name===dl.dataset.raw){const it=m.items.slice();const gone=it.splice(ix,1)[0];put('material',id,Object.assign({},m,{items:it,delItems:delAdd(m,[gone])}));toast('Line deleted');}
     renderProducts();return;}
@@ -3038,60 +2908,14 @@ $('#mp-out').addEventListener('click',async ev=>{const rb=ev.target.closest('#mp
     brandOpen.delete(db.dataset.bk);toast(db.dataset.bn+' deleted ('+keys.length+' product'+(keys.length===1?'':'s')+', '+n+' line'+(n===1?'':'s')+')');renderProducts();return;}
   const pt=ev.target.closest('[data-ptype]');if(pt){setPtype(pt.dataset.ptype,pt.dataset.pv);toast(pt.dataset.pv==='paint'?'Moved to paint':'Moved to other products');renderProducts();return;}
   const b=ev.target.closest('[data-mat]');if(b)editMaterial(b.dataset.mat,state.materials[b.dataset.mat]);});
-$('#mo-out').addEventListener('click',async ev=>{const ib=ev.target.closest('#mo-items');if(ib){if(window.__itemsBusy)return;window.__itemsBusy=true;ib.disabled=true;
-    const need=Object.entries(state.materials).filter(([,m])=>(m.fileId||m.driveId)&&!Array.isArray(m.items));let ok=0,bad=0;
-    for(let i=0;i<need.length;i++){toast('Reading receipt '+(i+1)+' of '+need.length+'…');const [id,m]=need[i];
-      try{const it=await readItems(m);put('material',id,Object.assign({},state.materials[id]||m,{items:it}));ok++;}catch(e){console.warn('items failed',id,e);bad++;}}
-    window.__itemsBusy=false;toast(ok+' receipts read'+(bad?', '+bad+' could not be read':''));renderMaterials();return;}
+$('#mo-out').addEventListener('click',ev=>{
   const c=ev.target.closest('[data-moc]');if(c){moClient=c.dataset.moc==='-'?'':c.dataset.moc;renderMaterials();window.scrollTo(0,0);return;}
   const b=ev.target.closest('[data-mat]');if(b)editMaterial(b.dataset.mat,state.materials[b.dataset.mat]);});
 
-/* ---------- scan a receipt with Claude ---------- */
-let sampleFn=null,scanFile=null,sampleState='loading';setTimeout(()=>{if(sampleState==='loading')sampleState='done';},12000);
-async function pdfToJpeg(file){const lib=await loadPdfJs();const pdf=await lib.getDocument({data:await file.arrayBuffer()}).promise;
-  const pg=await pdf.getPage(1);const vp0=pg.getViewport({scale:1});const vp=pg.getViewport({scale:Math.min(3,1800/vp0.width)});
-  const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
-  await pg.render({canvasContext:g,viewport:vp}).promise;return await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));}
-function toJpeg(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),img=new Image();
-  img.onload=()=>{try{const sc=Math.min(1,2000/Math.max(img.naturalWidth,img.naturalHeight));const c=document.createElement('canvas');
-    c.width=Math.max(1,Math.round(img.naturalWidth*sc));c.height=Math.max(1,Math.round(img.naturalHeight*sc));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
-    c.toBlob(b=>{URL.revokeObjectURL(u);b?res(b):rej({code:'convert'});},'image/jpeg',0.85);}catch(e){URL.revokeObjectURL(u);rej({code:'convert'});}};
-  img.onerror=()=>{URL.revokeObjectURL(u);rej({code:'convert'});};img.src=u;});}
-function scanJson(t){if(!t)return null;const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)return null;try{return JSON.parse(t.slice(a,b+1));}catch(e){return null;}}
+/* ---------- Scan receipt button: reading receipts isn't available in this app, so it says so ---------- */
+let scanFile=null;
 $('#m-scanfile').addEventListener('change',()=>{const inp=$('#m-scanfile');const f=inp.files[0];inp.value='';if(f)runScan(f,'');});
-async function runScan(f,txt){const inp={value:''};
-  if(!sampleFn){inp.value='';openSheet(`<h3>Scan receipt</h3><p class="hint" style="font-size:15px">${sampleState==='loading'?'The app is still starting up. Wait a few seconds and try again.':'Scanning receipts isn\'t available in this app. Enter this cost manually for now.'}</p><button class="btn primary" id="sc-x">OK</button>`);$('#sc-x').addEventListener('click',closeSheet);return;}
-  const type0=f?fileTypeOf(f):'';
-  openSheet(`<h3>Scanning receipt</h3><div class="scanbox"><div class="msg" id="sc-msg">Reading the receipt…</div><button class="btn" id="sc-stop">Cancel</button></div>`);
-  const ctl=new AbortController();$('#sc-stop').addEventListener('click',()=>{ctl.abort();closeSheet();});
-  try{
-    let img=null;
-    if(f){if(type0==='application/pdf'||(f.name||'').toLowerCase().endsWith('.pdf'))img=await pdfToJpeg(f);
-    else img=await toJpeg(f);}
-    inp.value='';
-    const names=sortedClients().map(([,c])=>c.name);
-    const sups=[...new Set(Object.values(state.materials).map(x=>x.supplier).filter(Boolean))];
-    const today=dateVal(Date.now());
-    const prompt=`${txt?'The text below was copied from':'The image is'} a receipt or supplier invoice for a painting business in New Zealand. Read it and answer with ONLY a JSON object, no other text:
-{"date":"YYYY-MM-DD","supplier":"shop or company name","description":"short summary of what was bought, max 8 words","amount":total paid including GST as a number,"client":"client name or empty string","items":[{"name":"product exactly as printed","colour":"colour or empty string","qty":number,"price":line total incl GST as a number or null}],"readable":true}
-Rules: the amount is the final total including GST (NZD). Dates on NZ receipts are day/month/year. Today is ${today}; if no date is visible use "". If a supplier matches one of these known suppliers, use that exact spelling: ${JSON.stringify(sups)}. If a job reference, customer name or site address on the receipt clearly matches one of these clients, put that exact client name, otherwise "": ${JSON.stringify(names)}. In "items" list every product line exactly as printed, one per product; if a colour is printed for a product (often under it or in a Colour column, sometimes after a code like RSN) put only the colour name in "colour" with normal capitals (e.g. Quarter Bianca); leave out delivery, levies, discounts, GST and total lines. Give "price" as the line total for that product INCLUDING GST in NZD (if the invoice shows prices excluding GST, add 15%); use null if no price is shown. If the image is not a receipt or cannot be read, set "readable":false.${txt?'\n\nCopied text:\n'+txt.slice(0,20000):''}`;
-    let r;
-    try{r=await sampleFn.json(prompt,{images:img?[img]:undefined,signal:ctl.signal,modelTier:'default',cache:false});}
-    catch(e){if(e&&e.code==='invalid_json'&&scanJson(e.text))r=scanJson(e.text);else throw e;}
-    if(ctl.signal.aborted)return;
-    if(!r||r.readable===false){$('#sc-msg').textContent='Couldn\'t read this receipt. Try a sharper photo, or enter it manually.';$('#sc-stop').textContent='Close';return;}
-    let date=sod(Date.now());if(typeof r.date==='string'&&/^\d{4}-\d\d-\d\d$/.test(r.date)){const [y,mo,d]=r.date.split('-').map(Number);const t=new Date(y,mo-1,d).getTime();if(!isNaN(t))date=t;}
-    let cid=lastClient||null;if(r.client){const hit=sortedClients().find(([,c])=>c.name.toLowerCase()===String(r.client).toLowerCase());if(hit)cid=hit[0];}
-    const amt=parseFloat(r.amount);
-    scanFile=f;
-    editMaterial(null,{date,clientId:cid,supplier:String(r.supplier||'').trim(),description:String(r.description||'').trim(),amount:amt>=0?Math.round(amt*100)/100:'',items:normItems(r.items)});
-    toast('Check the details, then Save');
-  }catch(e){if(ctl.signal.aborted||(e&&e.code==='aborted'))return;
-    const c=e&&e.code;
-    const msg=c==='not_granted'?'Scanning needs your OK to let Claude read the photo. Tap Scan again and choose Allow.':c==='rate_limited'?'Too many scans just now. Wait a minute and try again.':c==='convert'?'This photo format can\'t be opened. Take the photo with the camera option, or use a JPEG or PDF.':c==='image_rejected'?'The photo was too big or not a supported type. Try a screenshot of the receipt.':c==='images_unavailable'?'Sending photos to Claude isn\'t switched on in this view. Close and reopen the app, then try again.':'Couldn\'t read this receipt. Try again, or enter it manually.';
-    console.warn('scan failed',c,e&&e.message);
-    const m=$('#sc-msg');    if(m){m.textContent=msg+(c?' ('+c+')':'');$('#sc-stop').textContent='Close';}}
-}
+function runScan(f,txt){openSheet(`<h3>Scan receipt</h3><p class="hint" style="font-size:15px">Scanning receipts isn't available in this app. Enter this cost manually for now.</p><button class="btn primary" id="sc-x">OK</button>`);$('#sc-x').addEventListener('click',closeSheet);}
 
 $('#m-next').addEventListener('click',()=>{const d=new Date(mAnchor);d.setDate(d.getDate()+7);mAnchor=d.getTime();renderMaterials();});
 $('#m-label').addEventListener('click',()=>{mAnchor=Date.now();renderMaterials();});
@@ -3106,8 +2930,7 @@ function editMaterial(id,m){
   <div class="field"><label for="x-client">Job</label><select id="x-client" class="input"></select></div>
   <div class="field"><label for="x-sup">Supplier</label><input id="x-sup" class="input" list="x-suplist" value="${esc(m.supplier)}" placeholder="e.g. Bunnings, ITM" autocomplete="off"><datalist id="x-suplist">${[...sup].sort().map(x=>`<option value="${esc(x)}">`).join('')}</datalist></div>
   <div class="field"><label for="x-desc">What</label><input id="x-desc" class="input" value="${esc(m.description)}" placeholder="e.g. Timber, screws, paint" autocomplete="off"></div>
-  ${(m.items&&m.items.length)||(id&&(m.fileId||m.driveId))?`<div class="field"><label>Products and prices</label><div id="x-its"></div>
-    ${sampleFn&&id&&(m.fileId||m.driveId)?`<button type="button" class="btn" id="x-items">${m.items&&m.items.length?'Read products again':'Read products from receipt'}</button>`:''}</div>`:''}
+  ${(m.items&&m.items.length)||(id&&(m.fileId||m.driveId))?`<div class="field"><label>Products and prices</label><div id="x-its"></div></div>`:''}
   <div class="field"><label for="x-week">Invoice week</label><select id="x-week" class="input"></select></div>
   <div class="field"><label for="x-amt">Amount incl GST (NZD)</label><input id="x-amt" class="input" type="number" inputmode="decimal" step="0.01" min="0" value="${m.amount===''?'':esc(m.amount)}"></div>
   <div class="field filebox"><label for="x-file">Supplier invoice (photo or PDF)</label>
@@ -3158,9 +2981,6 @@ function editMaterial(id,m){
       const d=ev.target.closest('[data-xdel]');if(d){const g=its.splice(+d.dataset.xdel,1)[0];if(g){unpart(g);g._ix=+d.dataset.xdel;gone.push(g);adjAmt(-(g.price||0));}rItems();return;}
       if(ev.target.closest('#x-undo')){const g=gone.pop();if(g){const ix=Math.min(g._ix,its.length);delete g._ix;its.splice(ix,0,g);adjAmt(g.price||0);}rItems();return;}
       const da=ev.target.closest('#x-delall');if(da){if(!armTap(da,'Tap again to delete all'))return;its.forEach((g,k)=>{g._ix=k;unpart(g);});adjAmt(-its.reduce((a,x)=>a+(x.price||0),0));gone.push(...its.splice(0).reverse());rItems();}});}
-  if($('#x-items'))$('#x-items').addEventListener('click',async()=>{const b=$('#x-items'),err=$('#x-err');err.hidden=true;b.disabled=true;b.textContent='Reading the receipt…';
-    try{const g=new Set(gone.map(x=>x.name.toLowerCase()));const it=(await readItems(m)).filter(x=>!g.has(x.name.toLowerCase()));its=it;rItems();b.disabled=false;b.textContent='Read products again';toast(it.length+' product'+(it.length>1?'s':'')+' read · check them, then Save');}
-    catch(e){console.warn('items failed',e);b.disabled=false;b.textContent='Read products from receipt';err.textContent=e&&e.code==='no_items'?'No products found on this receipt.':'Could not read this receipt. Try again.';err.hidden=false;}});
   if($('#x-note'))$('#x-note').addEventListener('click',async()=>{
     const err=$('#x-err'),btn=$('#x-note'),cid=$('#x-client').value;err.hidden=true;
     if(!cid||!state.clients[cid]){err.textContent='Choose the job first, then add the note.';err.hidden=false;return;}
@@ -3404,21 +3224,6 @@ async function runPack(cid,d){
     openInv.add(cid+'|'+inv);const pm=$('#pk-marked');if(pm)pm.textContent=k+' hours and materials are now under '+inv+' in Jobs.';}
 }
 
-/* ---------- product lines read from a receipt ---------- */
-async function receiptImages(m){const buf=await fileBuffer(m);const type=m.fileType||'application/pdf';
-  if(type==='application/pdf'){const lib=await loadPdfJs();const pdf=await lib.getDocument({data:buf}).promise;const out=[];
-    for(let i=1;i<=Math.min(3,pdf.numPages);i++){const pg=await pdf.getPage(i);const v0=pg.getViewport({scale:1});const vp=pg.getViewport({scale:Math.min(3,1800/v0.width)});
-      const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
-      await pg.render({canvasContext:g,viewport:vp}).promise;out.push(await new Promise(r=>c.toBlob(r,'image/jpeg',0.85)));}
-    return out;}
-  return [await toJpeg(new Blob([buf],{type}))];}
-const ITEMS_PROMPT='The images are a supplier invoice or receipt for a painting business. List every product line on it. Answer with ONLY a JSON object, no other text: {"items":[{"name":"product exactly as printed","colour":"colour name or empty string","qty":number,"price":line total incl GST as a number or null}]}. Copy each product name exactly as it is written on the invoice. If a colour is printed for a product (often under it or in a Colour/Serial column, sometimes after a code like RSN), put only the colour name in "colour" with normal capitals (e.g. Quarter Bianca). Leave out delivery, freight, levies, discounts, subtotal, GST and total lines. Give "price" as the line total for that product INCLUDING GST in NZD (if the invoice shows prices excluding GST, add 15%); use null if no price is shown.';
-async function readItems(m){if(!sampleFn)throw {code:'no_sample'};const imgs=await receiptImages(m);let r;
-  try{r=await sampleFn.json(ITEMS_PROMPT,{images:imgs,modelTier:'default',cache:false});}
-  catch(e){if(e&&e.code==='invalid_json'&&scanJson(e.text))r=scanJson(e.text);else throw e;}
-  const it=normItems(r&&r.items);if(!it.length)throw {code:'no_items'};
-  const del=new Set((m.delItems||[]).map(x=>String(x).toLowerCase()));return it.filter(i=>!del.has(i.name.toLowerCase())&&!del.has(String(simpleName(i.name)).toLowerCase()));}
-
 /* ---------- receipts straight to Google Drive ---------- */
 let rcptFolderId=null,fileArgsOk=null;
 async function findNoted(m){const base=rcptName(m,'x').replace(/\.x$/,'').replace(/'/g,"\\'");
@@ -3485,7 +3290,6 @@ function renderBackup(){const out=$('#bk-out');if(!out)return;const info=state.m
   L.push('<div class="ln" style="color:var(--muted)">Each backup also saves a copy of the app itself (the .html file) next to your data.</div>');
   L.push('<div class="ln" style="color:var(--muted)">All backups of the last 7 days are kept. After that, one backup per week is kept for 2 months, and one per month for good. The others go to the Google Drive bin.</div>');
   L.push('<div class="ln" style="color:var(--muted)">Automatic backup is off. Tap Backup to Google Drive when you want to save everything.</div>');
-  L.push('<div class="ln" style="color:var(--muted)">The "Timetracker shared data" folder is only read. This app never saves, changes or deletes anything in it.</div>');
   if(autoErr){L.push(`<div class="ln due">${esc('Automatic backup problem: '+autoErr)}</div>`);if(autoErrInfo)L.push(`<details class="more"><summary>Show details</summary><textarea class="input mono" readonly style="min-height:120px;font-size:12px">${esc(autoErrInfo)}</textarea></details>`);}
   if(!mcp)L.push('<div class="ln due">Backup works when Google Drive is connected. Tap Connect Google Drive above.</div>');
   out.innerHTML=L.join('');const b=$('#bk-go');if(!bkBusy){b.disabled=!mcp;b.textContent='Backup to Google Drive';}const r=$('#rs-go');if(r&&!bkBusy)r.disabled=!mcp;const sd=$('#sd-go');if(sd&&!sortBusy)sd.disabled=!mcp;const ap=$('#ap-go');if(ap&&!appBusy)ap.disabled=!mcp;}
@@ -3580,7 +3384,7 @@ async function runBackup(auto){
     else{autoErr='';openSheet(`<h3>Backup</h3><p class="hint" style="font-size:15px;color:var(--ink)">${esc(msg)}</p><div class="btns"><button class="btn primary" id="bk-ok">OK</button></div>`);$('#bk-ok').addEventListener('click',closeSheet);}}
   finally{bkBusy=false;renderBackup();}
 }
-/* Backups are made by hand (automatic backup removed 2026-10-31). autoErr shows a problem from the shared-folder step in the Backup section. */
+/* Backups are made by hand (automatic backup removed 2026-10-31). autoErr shows a backup problem in the Backup section. */
 let autoErr='';
 function dataHash(){const s=JSON.stringify([state.clients,state.entries,state.materials,state.invfiles,state.estimates]);let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return h;}
 $('#bk-go').addEventListener('click',()=>runBackup(false));
@@ -3652,8 +3456,6 @@ async function saveAppCopy(quiet){if(appBusy||!mcp)return;appBusy=true;const b=$
   catch(e){if(!quiet)toast(e&&e.code==='no_copy'?'Couldn\'t find the app copy. Ask Grok Bot to republish the app.':mcpMsg(e,'Couldn\'t save the app to Google Drive. Try again.'));}
   finally{appBusy=false;if(b){b.disabled=!mcp;b.textContent='Save the app itself to Google Drive';}}}
 $('#ap-go').addEventListener('click',()=>saveAppCopy(false));
-/* ---------- shared data for other timetracker apps (added 2026-10-26, same folder layout as the main folder since 2026-10-26 21:20) ---------- */
-/* (removed in the Bot app: nothing is ever written to "Timetracker shared data"; it is only read, by drive.js) */
 /* ---------- restore ---------- */
 function b64ToText(b64){const bin=atob(b64);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new TextDecoder('utf-8').decode(u);}
 function mcpMsg(e,what){const c=e&&e.code;
@@ -4074,7 +3876,7 @@ function nzTax(p){let t=0,lo=0;for(const [hi,r] of [[15600,.105],[53500,.175],[7
 function xPer(key){const y=Math.floor(key/12),s=key%12;return {s:new Date(y,s,1).getTime(),e:new Date(y,s+2,0).getTime()};}
 function xDay(s){const m=/^(\d{4})-(\d\d)-(\d\d)/.exec(String(s||''));return m?new Date(+m[1],+m[2]-1,+m[3]).getTime():0;}
 function xDate(t,yr){const d=new Date(t);return d.getDate()+' '+MON[d.getMonth()]+(yr?' '+d.getFullYear():'');}
-/* Tax tab figures: READ ONLY from TimeRecorderBot → App → xero-snapshot.json (the file is refreshed from Xero outside the app; the app never talks to Xero and never touches "Timetracker shared data" for these figures).
+/* Tax tab figures: READ ONLY from TimeRecorderBot → App → xero-snapshot.json (the file is refreshed from Xero outside the app; the app never talks to Xero).
    Each figure (xero, gstx, ird) is taken over only when it is newer than what the app already has; gstb (GST basis) only when the app has no choice of its own. */
 function xAt(v){return v&&typeof v==='object'?(+v.at||0):0;}
 async function xeroPull(){const D=window.__trDrive;
@@ -4297,7 +4099,6 @@ setTimeout(()=>{if(syncState==='init')showSync('Only saved on this phone');},100
     const pDb=Promise.all([claude.use('db'),claude.use('user')]);
     claude.use('assets').then(a=>{assets=a;if(view==='materials')renderMaterials();}).catch(()=>{});
     claude.use('mcp').then(x=>{mcp=x;renderBackup();setTimeout(()=>{try{if(unpaidList().length)xeroNextNo();}catch(e){}},3000);}).catch(()=>{});
-    claude.use('sample').then(x=>{sampleFn=x||null;sampleState='done';pnSchedule();}).catch(()=>{sampleState='done';});
     const [db,user]=await pDb;
     if(!db||!user)return;
     const uid=await user.id();if(!uid)return;
