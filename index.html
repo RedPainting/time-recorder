@@ -3242,7 +3242,7 @@ function editMaterial(id,m,opt){opt=opt||{};const miss=opt.miss||[];
     const tot=its.reduce((a,i)=>a+(i.price||0),0);
     const A=[];if(gone.length)A.push(`<button type="button" class="btn" id="x-undo">Undo delete</button>`);
     if(its.length>1)A.push(`<button type="button" class="btn danger" id="x-delall">Delete all products</button>`);
-    if(its.some(i=>i._b!=null))H.push(`<div class="hint">Tap a name to change it, or type a lower price if you didn't use it all.</div>`);
+    if(its.some(i=>i._b!=null))H.push(`<div class="hint">Tap a name to change it.</div>`);
     if(its.length)H.push(`<div class="hint xit-tot">${its.length} product${its.length>1?'s':''} · together ${esc(money.format(tot))} incl GST</div>`);
     if(A.length)H.push(`<div class="xit-acts">${A.join('')}</div>`);
     box.innerHTML=H.join('');box.querySelectorAll('textarea.xit-nm').forEach(fitNm);};
