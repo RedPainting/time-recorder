@@ -3531,6 +3531,7 @@ function fullBackupData(){const dev={};try{for(let i=0;i<localStorage.length;i++
 async function runBackup(auto){
   if(bkBusy||!mcp)return;bkBusy=true;const b=$('#bk-go');b.disabled=true;
   const step=t=>{b.textContent=t;};
+  await acquireScreenWakeLock();
   try{
     step('Finding backup folder…');
     const folder=await backupsFolder();const stamp=bkStamp(Date.now());
@@ -3580,7 +3581,7 @@ async function runBackup(auto){
       :'Backup didn\'t finish. Some files may already be in Drive; tap Backup to try again.';
     if(auto){autoErr=msg;}
     else{autoErr='';openSheet(`<h3>Backup</h3><p class="hint" style="font-size:15px;color:var(--ink)">${esc(msg)}</p><div class="btns"><button class="btn primary" id="bk-ok">OK</button></div>`);$('#bk-ok').addEventListener('click',closeSheet);}}
-  finally{bkBusy=false;renderBackup();}
+  finally{bkBusy=false;renderBackup();await releaseScreenWakeLock();}
 }
 /* Backups are made by hand (automatic backup removed 2026-10-31). autoErr shows a backup problem in the Backup section. */
 let autoErr='';
@@ -3711,6 +3712,8 @@ async function previewRestore(fid,label){
   btn.addEventListener('click',async()=>{
     if(!armed){armed=true;btn.textContent='Tap again to restore';setTimeout(()=>{if(armed&&btn.isConnected){armed=false;btn.textContent='Restore';}},4000);return;}
     btn.disabled=true;bkBusy=true;
+    await acquireScreenWakeLock();
+    try{
     try{
       btn.textContent='Saving current data first…';
       const folder=await backupsFolder();
@@ -3730,6 +3733,7 @@ async function previewRestore(fid,label){
       if(data.deviceSettings)try{for(const [k,v] of Object.entries(data.deviceSettings))localStorage.setItem(LS+'.'+k,v);}catch(e){}
       bkBusy=false;closeSheet();toast('Backup restored');render();
     }catch(e){bkBusy=false;msgSheet('Restore','Restore stopped partway. Your safety backup "(before restore)" is in Google Drive — restore that to go back.');}
+    }finally{await releaseScreenWakeLock();}
   });
 }
 $('#rs-go').addEventListener('click',openRestore);
@@ -4236,6 +4240,26 @@ window.__trApp={hasLocalFiles:()=>Object.values(state.materials).some(m=>m&&m.fi
   moveLocalFiles:()=>{if(mcp&&!bkBusy)return runBackup(true);}};
 /* tap on the pill when Google Drive isn't connected: go to Manage jobs, where Connect Google Drive is */
 window.__trOpenBackup=()=>{closeSheet();show('jobs');const m=$('#j-manage');if(m)m.click();setTimeout(()=>{const c=$('#gd-connect'),k=c&&!c.hidden?c:$('#bk-go');if(k)k.scrollIntoView({block:'center',behavior:'smooth'});},250);};
+/* ---------- screen wake lock: keeps the iPhone screen on while a download, backup or restore is running. Silently does nothing if the phone can't (e.g. Low Power Mode). ---------- */
+let wlN=0,wlLock=null,wlReq=false;
+async function wlGet(){
+  if(wlReq||(wlLock&&!wlLock.released)||wlN<=0)return;
+  try{
+    if(!('wakeLock' in navigator)||!navigator.wakeLock||typeof navigator.wakeLock.request!=='function')return;
+    if(document.visibilityState!=='visible')return;
+    wlReq=true;
+    const l=await navigator.wakeLock.request('screen');
+    if(wlN<=0){try{await l.release();}catch(e){}return;}
+    wlLock=l;try{l.addEventListener('release',()=>{if(wlLock===l)wlLock=null;});}catch(e){}
+  }catch(e){}
+  finally{wlReq=false;}}
+async function acquireScreenWakeLock(){wlN++;await wlGet();}
+async function releaseScreenWakeLock(){
+  if(wlN>0)wlN--;
+  if(wlN>0)return;
+  const l=wlLock;wlLock=null;
+  if(l){try{await l.release();}catch(e){}}}
+try{document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&wlN>0)wlGet();});}catch(e){}
 /* ---------- Download all files to this phone: copies every receipt (incl. noted copies), invoice, floorplan and photo into the same on-phone store the viewer uses (IndexedDB 'drive:<id>'). GET only, only inside TimeRecorderBot. ---------- */
 let dlBusy=false,dlStop=false;
 function dlList(){const out=[],seen=new Set();
@@ -4253,8 +4277,10 @@ async function dlAll(){
   if(dlBusy)return;
   if(!dlConnected()){dlSay('Connect Google Drive first (tap Connect Google Drive above), then try again.');return;}
   if(navigator.onLine===false){dlSay('You are offline. Connect to the internet, then tap again.');return;}
-  dlBusy=true;dlStop=false;const btn=$('#dl-all'),stop=$('#dl-stop');btn.disabled=true;stop.hidden=false;
+  dlBusy=true;dlStop=false;const stop=$('#dl-stop');stop.hidden=false; /* button stays looking normal; dlBusy stops a second tap starting again */
   const L=dlList(),total=L.length;let saved=0,missing=0,failed=0,quota=false,offline=false,auth=false,stopped=false,done=0;
+  await acquireScreenWakeLock();
+  try{
   try{
     for(const x of L){
       if(dlStop){stopped=true;break;}
@@ -4278,7 +4304,8 @@ async function dlAll(){
       if(await dlHas(x))saved++;else{quota=true;break;}
       done++;}
   }catch(e){console.warn('download all',e);failed++;}
-  dlBusy=false;btn.disabled=false;stop.hidden=true;
+  }finally{await releaseScreenWakeLock();}
+  dlBusy=false;stop.hidden=true;
   const c=await dlCount();saved=c.have;
   const tail=(missing?' · '+missing+' not in TimeRecorderBot':'')+(failed?' · '+failed+' could not be downloaded, tap again to retry':'');
   if(quota)dlSay('Stopped: this phone\'s storage is full. '+saved+' of '+total+' files were saved on this phone before storage filled up. Nothing already saved was lost.');
@@ -4307,7 +4334,9 @@ function applyBackup(data){
   saveLocal();if(coll)coll.doc('restore').set({kind:'meta'}).catch(()=>{});}
 $('#lf-go').addEventListener('click',async()=>{
   openSheet('<h3>Backup to a file</h3><p class="hint">Getting your data ready…</p>');
-  let data;try{data=await localBackupData();}catch(e){msgSheet('Backup','Couldn\'t make the backup. Try again.');return;}
+  let data;await acquireScreenWakeLock();
+  try{data=await localBackupData();}catch(e){msgSheet('Backup','Couldn\'t make the backup. Try again.');return;}
+  finally{await releaseScreenWakeLock();}
   const name='TimeRecorderBot backup '+bkStamp(Date.now())+'.json',json=JSON.stringify(data);
   const nF=Object.keys(data.localFiles).length;
   openSheet('<h3>Backup to a file</h3><p class="hint" style="font-size:15px;color:var(--ink)">'+esc(Object.keys(state.clients).length+' clients | '+Object.keys(state.entries).length+' shifts | '+Object.keys(state.materials).length+' material costs'+(nF?' | '+nF+' files':''))+'</p>'
@@ -4315,9 +4344,11 @@ $('#lf-go').addEventListener('click',async()=>{
     +'<div class="btns"><button class="btn primary" id="lf-save">Save backup file</button><button class="btn" id="lf-x">Cancel</button></div>');
   $('#lf-x').addEventListener('click',closeSheet);
   $('#lf-save').addEventListener('click',async()=>{
+    await acquireScreenWakeLock();
     try{await window.__trDownloads.save({filename:name,data:new Blob([json],{type:'application/json'})});
       put('meta','backup',{at:Date.now(),url:'',folderId:'',hash:dataHash(),local:true});closeSheet();toast('Backup saved');}
-    catch(e){if(e&&e.code==='declined')return;toast('Couldn\'t save the file');}});
+    catch(e){if(e&&e.code==='declined')return;toast('Couldn\'t save the file');}
+    finally{await releaseScreenWakeLock();}});
 });
 $('#lf-rs').addEventListener('click',()=>$('#lf-file').click());
 $('#lf-file').addEventListener('change',async ev=>{const f=ev.target.files&&ev.target.files[0];ev.target.value='';if(!f)return;
@@ -4335,11 +4366,13 @@ $('#lf-file').addEventListener('change',async ev=>{const f=ev.target.files&&ev.t
   btn.addEventListener('click',async()=>{
     if(!armed){armed=true;btn.textContent='Tap again to restore';setTimeout(()=>{if(armed&&btn.isConnected){armed=false;btn.textContent='Restore';}},4000);return;}
     btn.disabled=true;btn.textContent='Restoring…';
+    await acquireScreenWakeLock();
     try{
       try{localStorage.setItem(LS+'.beforeRestore',JSON.stringify(state));}catch(e){}
       const lf=data.localFiles||{};for(const id of Object.keys(lf)){try{await window.__trFiles.put(id,blobOfB64(lf[id].data,lf[id].type));}catch(e){}}
       applyBackup(data);closeSheet();toast('Backup restored');render();renderBackup();
     }catch(e){msgSheet('Restore','Restore stopped partway. Try again.');}
+    finally{await releaseScreenWakeLock();}
   });
 });
 if(window.__trDriveUi)window.__trDriveUi();
