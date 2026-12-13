@@ -2256,6 +2256,13 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
         return p;})
       .then(function(){shP=null;return res;},function(e){shP=null;throw e;});
     return shP;}
+  /* READ ONLY here: TimeRecorderBot → App → xero-snapshot.json (fresh Xero figures put there; the app only ever reads it) */
+  var SNAP='xero-snapshot.json';
+  function readSnapshot(){if(!READY||!connected())return Promise.reject(err('server_not_connected'));
+    return getToken().then(function(){return rootFolder();}).then(function(r){return folder('App',r.id);}).then(function(a){
+      return list("name = '"+SNAP+"' and trashed = false and '"+q(a.id)+"' in parents",5,null,'modifiedTime desc');}).then(function(r){var f=r.files[0];if(!f)return null;
+      return api('GET',API+'/'+encodeURIComponent(f.id)+'?alt=media').then(function(x){return x.text();}).then(function(t){var d=null;try{d=JSON.parse(t);}catch(e){throw err('bad_data',SNAP+' is not valid JSON');}
+        if(!d||d.kind!=='timerecorderbot-xero-snapshot')throw err('bad_data',SNAP+' is not a Time Recorder snapshot');return d;});});}
   function idle(){return new Promise(function(r){(function w(){if(!syncing)r();else setTimeout(w,250);})();});}
 
   /* ---------- your data: one file (TimeRecorderBot → App → TimeRecorderBot data.json), kept in step with this phone ---------- */
@@ -2394,7 +2401,7 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
     user:{id:function(){return onP.then(function(){return 'drive';});}},
     whenConnected:onP,hasToken:function(){return tokenOk()&&!need;},
     readXero:function(){return readXero(true);},connected:function(){return connected();},
-    readShared:function(o){return readShared(o);},idle:idle,syncing:function(){return syncing;},
+    readShared:function(o){return readShared(o);},readSnapshot:function(){return readSnapshot();},idle:idle,syncing:function(){return syncing;},
     safety:function(label){return safety(readLocal(),label);},sharedIds:function(){return Object.keys(xids).concat(Object.keys(sfids));}};
   function connect(){
     if(!READY){window.__trMsg&&window.__trMsg('Google Drive','Google Drive isn\'t set up in this copy of the app yet. It needs a Google client ID first (see GOOGLE_CLIENT_ID at the top of index.html).');return;}
@@ -3478,7 +3485,7 @@ function renderBackup(){const out=$('#bk-out');if(!out)return;const info=state.m
   L.push('<div class="ln" style="color:var(--muted)">Each backup also saves a copy of the app itself (the .html file) next to your data.</div>');
   L.push('<div class="ln" style="color:var(--muted)">All backups of the last 7 days are kept. After that, one backup per week is kept for 2 months, and one per month for good. The others go to the Google Drive bin.</div>');
   L.push('<div class="ln" style="color:var(--muted)">Automatic backup is off. Tap Backup to Google Drive when you want to save everything.</div>');
-  L.push('<div class="ln" style="color:var(--muted)">The "Timetracker shared data" folder is only read (Tax tab: Update from shared folder). This app never saves, changes or deletes anything in it.</div>');
+  L.push('<div class="ln" style="color:var(--muted)">The "Timetracker shared data" folder is only read. This app never saves, changes or deletes anything in it.</div>');
   if(autoErr){L.push(`<div class="ln due">${esc('Automatic backup problem: '+autoErr)}</div>`);if(autoErrInfo)L.push(`<details class="more"><summary>Show details</summary><textarea class="input mono" readonly style="min-height:120px;font-size:12px">${esc(autoErrInfo)}</textarea></details>`);}
   if(!mcp)L.push('<div class="ln due">Backup works when Google Drive is connected. Tap Connect Google Drive above.</div>');
   out.innerHTML=L.join('');const b=$('#bk-go');if(!bkBusy){b.disabled=!mcp;b.textContent='Backup to Google Drive';}const r=$('#rs-go');if(r&&!bkBusy)r.disabled=!mcp;const sd=$('#sd-go');if(sd&&!sortBusy)sd.disabled=!mcp;const ap=$('#ap-go');if(ap&&!appBusy)ap.disabled=!mcp;}
@@ -4067,24 +4074,30 @@ function nzTax(p){let t=0,lo=0;for(const [hi,r] of [[15600,.105],[53500,.175],[7
 function xPer(key){const y=Math.floor(key/12),s=key%12;return {s:new Date(y,s,1).getTime(),e:new Date(y,s+2,0).getTime()};}
 function xDay(s){const m=/^(\d{4})-(\d\d)-(\d\d)/.exec(String(s||''));return m?new Date(+m[1],+m[2]-1,+m[3]).getTime():0;}
 function xDate(t,yr){const d=new Date(t);return d.getDate()+' '+MON[d.getMonth()]+(yr?' '+d.getFullYear():'');}
-/* Tax tab figures: read ONLY from the "Timetracker shared data" folder (the Claude app saves its Xero, IRD and GST figures in timetracker-data.json there).
-   Nothing is written there and nothing talks to Xero from this app. Only meta keys xero, ird, gstx and gstb are taken over. */
-async function xeroUpdate(){if(xBusy)return;const D=window.__trDrive;
-  if(!D||!D.readShared||!D.connected||!D.connected()){xErr='Connect Google Drive first (Manage jobs, then Connect Google Drive). The tax figures are read from the "Timetracker shared data" folder.';renderXero();return;}
-  xBusy=true;xErr='';xMsg='Reading the shared folder…';renderXero();
-  try{const r=await D.readShared({force:true});
-    const mt=r&&r.data&&r.data.original&&r.data.original.meta;
-    if(!r||!r.data)throw {code:'no_data'};
-    let n=0;['xero','ird','gstx'].forEach(function(k){const v=mt&&mt[k];if(v&&typeof v==='object'){put('meta',k,v);n++;}});{const gb=mt&&mt.gstb;if(n&&gb&&typeof gb==='object'&&(gb.v==='inv'||gb.v==='pay'))put('meta','gstb',gb);}
-    if(!n)xErr='The shared folder has no tax figures yet. In the Claude app tap Update from Xero, then Backup there, and come back here.';
-    else toast('Tax figures loaded from the shared folder (read only)');
+/* Tax tab figures: READ ONLY from TimeRecorderBot → App → xero-snapshot.json (the file is refreshed from Xero outside the app; the app never talks to Xero and never touches "Timetracker shared data" for these figures).
+   Each figure (xero, gstx, ird) is taken over only when it is newer than what the app already has; gstb (GST basis) only when the app has no choice of its own. */
+function xAt(v){return v&&typeof v==='object'?(+v.at||0):0;}
+async function xeroPull(){const D=window.__trDrive;
+  if(!D||!D.connected||!D.connected()||!D.readSnapshot)throw {code:'server_not_connected'};
+  const s=await D.readSnapshot();
+  if(!s)throw {code:'no_snapshot'};
+  let n=0;
+  for(const k of ['xero','gstx','ird']){const v=s[k];if(v&&typeof v==='object'&&xAt(v)>xAt(state.meta[k])){put('meta',k,v);n++;}}
+  {const cur=state.meta.gstb;if(!cur||cur.src==='import'){const c=s.gstb;if(c&&(c.v==='inv'||c.v==='pay')&&(!cur||cur.v!==c.v))put('meta','gstb',{v:c.v,src:'import'});}}
+  return {n};}
+async function xeroUpdate(){if(xBusy)return;
+  xBusy=true;xErr='';xMsg='Reading the newest tax figures…';renderXero();
+  try{const r=await xeroPull();
+    if(r.n)toast('Tax figures updated from Xero');else toast('Tax figures are already the newest');
   }catch(e){const c=e&&e.code?String(e.code):'';
-    xErr=c==='not_found'?'The "Timetracker shared data" folder isn\'t in your Google Drive.':c==='server_unavailable'?'Couldn\'t reach Google Drive. Showing the last figures on this phone.':c==='needs_reauth'?'Google Drive needs reconnecting. Tap Update from shared folder again.':c==='no_data'?'There is no timetracker-data.json in the shared folder yet.':c==='bad_data'?'timetracker-data.json couldn\'t be read.':'Couldn\'t read the shared folder'+(c?' ('+c+')':'')+'. Nothing was changed.';}
+    xErr=c==='server_not_connected'?'Connect Google Drive first (Manage jobs, then Connect Google Drive).':c==='not_found'?'The TimeRecorderBot folder isn\'t in your Google Drive.':c==='server_unavailable'?'Couldn\'t reach Google Drive. Showing the last figures on this phone.':c==='needs_reauth'?'Google Drive needs reconnecting. Tap Update from shared folder again.':c==='no_snapshot'?'No Xero snapshot in TimeRecorderBot yet. Ask Time Recorder to refresh from Xero.':c==='bad_data'?'A tax figures file couldn\'t be read.':'Couldn\'t read the tax figures'+(c?' ('+c+')':'')+'. Nothing was changed.';}
   xBusy=false;xMsg='';renderXero();}
+let xAutoAt=0;window.__trRefreshAuto=function(){try{if(xBusy||Date.now()-xAutoAt<1800000)return;const D=window.__trDrive;if(!D||!D.connected||!D.connected()||!D.hasToken||!D.hasToken())return;xAutoAt=Date.now();
+  xeroPull().then(function(r){if(r&&r.n){renderXero();}},function(){xAutoAt=Date.now()-1500000;});}catch(e){}};
 function renderXero(){const out=$('#x-out');if(!out)return;const d=state.meta.xero,L=[];
   const row=(nm,v,cls)=>`<div class="ow-r${cls?' '+cls:''}"><span class="ow-n">${esc(nm)}</span><span class="ow-v plain">${esc(v)}</span></div>`;
   const m=v=>money.format(v||0);
-  if(!d){L.push('<div class="owed none" style="color:var(--muted)">Nothing loaded yet. Tap Update from shared folder to load the tax and GST figures the Claude app saved.</div>');}
+  if(!d){L.push('<div class="owed none" style="color:var(--muted)">Nothing loaded yet. Tap Update to load the newest Xero figures.</div>');}
   else{const inv=d.inv||[],pay=xBasis()==='pay';
     /* payments basis: an invoice counts in the period it was paid in; invoice basis: by invoice date */
     const inPer=(i,r)=>{const t=pay?(i[6]==='PAID'?i[2]:0):i[1];return t>=r.s&&t<r.e+86400000;};
@@ -4115,7 +4128,7 @@ function renderXero(){const out=$('#x-out');if(!out)return;const d=state.meta.xe
     }
   if(d)L.push(`<button type="button" class="x-basis" id="x-basis">GST basis: <b>${xBasis()==='pay'?'Payments':'Invoice'}</b> · tap to change</button>`);
   if(xErr)L.push(`<div class="owed none" style="color:var(--warn)">${esc(xErr)}</div>`);
-  L.push(`<button type="button" class="btn primary" id="x-go"${xBusy?' disabled':''}>${esc(xBusy?(xMsg||'Updating…'):'Update from shared folder')}</button>`);
+  L.push(`<button type="button" class="btn primary" id="x-go"${xBusy?' disabled':''}>${esc(xBusy?(xMsg||'Updating…'):'Update')}</button>`);
   const was=new Set([...out.querySelectorAll('details[data-xk][open]')].map(e=>e.dataset.xk));
   out.innerHTML=L.join('');xFold(out,was);}
 /* tap to view: every Xero card shows only its title and main figure; the rest opens on tap (open cards stay open when redrawn) */
@@ -4151,7 +4164,7 @@ function renderIrd(){const out=$('#i-out');if(!out)return;const d=state.meta.ird
   const prov=(k,p)=>sub(k,p.title||'Provisional tax',p.val!=null?String(p.val):m(p.left)+' left',
     (p.tot!=null?pr('Provisional tax for the year','',m(p.tot)):'')+(p.inst||[]).map(x=>pr(dt(x[0]),x[1]!=null?'Instalment '+m(x[1]):(xDay(x[0])<Date.now()?'Date passed':'Amount not set yet'),x[2]!=null?m(x[2]):'–')).join('')
     +(p.note?`<p class="i-note">${esc(p.note)}</p>`:''));
-  if(!d||!Array.isArray(d.cust)||!d.cust.length){L.push('<div class="owed none" style="color:var(--muted)">Nothing from IRD yet. Tap Update from shared folder under Xero to load what the Claude app saved.</div>');out.innerHTML=L.join('');return;}
+  if(!d||!Array.isArray(d.cust)||!d.cust.length){L.push('<div class="owed none" style="color:var(--muted)">Nothing from IRD yet. Tap Update under Xero.</div>');out.innerHTML=L.join('');return;}
   const tot=c=>(c.owed||[]).reduce((t,o)=>t+(+o[1]||0),0),all=d.cust.reduce((t,c)=>t+tot(c),0);
   L.push(card('all','Owed to IRD, all together',m(all),d.cust.map(c=>pr(c.short||c.name,'',m(tot(c)))).join('')
     +d.cust.filter(c=>c.plan).map(c=>pr('Payment plan · '+(c.short||c.name),dt(c.plan.on),m(c.plan.amt))).join('')));
@@ -4163,7 +4176,7 @@ function renderIrd(){const out=$('#i-out');if(!out)return;const d=state.meta.ird
     if((c.todo||[]).length)S.push(sub(k+'t','To do',c.todo.length,c.todo.map(x=>pr(x[0],'',x[1]?dt(x[1]):'')).join('')));
     if((c.info||[]).length)S.push(sub(k+'o','Other accounts',c.info.length,c.info.map(x=>pr(x[0],'',x[1])).join('')));
     L.push(card(k,c.name,m(tot(c)),S.join('')));});
-  L.push(`<p class="i-src">${esc('Read from myIR · '+xDate(d.at,true)+' · from the Claude app')}</p>`);
+  L.push(`<p class="i-src">${esc('Read from myIR · '+xDate(d.at,true)+'')}</p>`);
   out.innerHTML=L.join('');}
 
 /* ---------- the chosen look is also kept with the account ----------
