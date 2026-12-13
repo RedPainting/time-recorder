@@ -639,7 +639,8 @@ main{position:relative}
 .xit-n{flex:1;min-width:0;font-size:15px;line-height:1.3;color:var(--ink);overflow-wrap:anywhere}
 .xit-p.input{flex:none;width:96px;text-align:right;padding:8px 10px;margin:0}
 .xit-tot{margin-top:8px}
-.xit-n.xit-nm{background:none;border:0;border-bottom:1px dashed var(--line);border-radius:0;padding:4px 0;margin:0;font:inherit;font-size:15px;color:var(--ink)}
+.xit-n.xit-nm{background:none;border:0;border-bottom:1px dashed var(--line);border-radius:0;padding:4px 0;margin:0;font:inherit;font-size:15px;line-height:1.3;color:var(--ink);resize:none;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;display:block;min-height:0;box-sizing:content-box}
+textarea.xit-nm.input{width:auto}
 button.xit-used{border:0;cursor:pointer;white-space:nowrap}
 button.xit-n{background:none;border:0;padding:0;margin:0;text-align:left;font:inherit;font-size:15px;color:var(--ink);cursor:pointer;-webkit-tap-highlight-color:transparent}
 .xit-pt{display:inline-block;margin-left:6px;font-size:11px;padding:1px 6px;border-radius:8px;background:rgba(240,180,40,.22);color:var(--ink);vertical-align:1px}
@@ -3236,24 +3237,26 @@ function editMaterial(id,m,opt){opt=opt||{};const miss=opt.miss||[];
   const unpart=g=>{if(g.full!=null&&g.price!=null){adjAmt(g.full-g.price);g.price=g.full;delete g.full;}};
   const rItems=()=>{const box=$('#x-its');if(!box)return;const H=[];
     if(!its.length)H.push(`<p class="hint">${m.items&&m.items.length||gone.length?'All product lines deleted.':'Not read from the receipt yet.'}</p>`);
-    its.forEach((i,ix)=>H.push(`<div class="xit"><input class="xit-n xit-nm" data-nm="${ix}" value="${esc(itemTxt(i))}" aria-label="Product name" autocomplete="off">${i.full!=null?'<span class="xit-pt">part used</span>':''}${i._b!=null?`<button type="button" class="xit-pt xit-used" data-xopen="${ix}" aria-label="Part used">part used?</button>`:''}<input class="input xit-p" data-ix="${ix}" type="number" inputmode="decimal" step="0.01" min="0" placeholder="$" value="${i.price!=null?esc(i.price):''}" aria-label="Price incl GST"><button type="button" class="pdel" data-xdel="${ix}" aria-label="Delete this product">✕</button></div>`+((opn.has(i)||i.full!=null)&&i._b!=null?`<div class="xit-sub"><select class="input xit-u" data-ix="${ix}" aria-label="How much was used">${usedOpts(i)}</select><span class="xit-was">${esc(wasTxt(i))}</span></div>`:'')));
+    its.forEach((i,ix)=>H.push(`<div class="xit"><textarea class="xit-n xit-nm" data-nm="${ix}" rows="1" aria-label="Product name" autocomplete="off" spellcheck="false">${esc(itemTxt(i))}</textarea><input class="input xit-p" data-ix="${ix}" type="number" inputmode="decimal" step="0.01" min="0" placeholder="$" value="${i.price!=null?esc(i.price):''}" aria-label="Price incl GST"><button type="button" class="pdel" data-xdel="${ix}" aria-label="Delete this product">✕</button></div>`+(false&&i.full!=null&&i._b!=null?`<div class="xit-sub"><select class="input xit-u" data-ix="${ix}" aria-label="How much was used">${usedOpts(i)}</select><span class="xit-was">${esc(wasTxt(i))}</span></div>`:'')));
     const tot=its.reduce((a,i)=>a+(i.price||0),0);
     const A=[];if(gone.length)A.push(`<button type="button" class="btn" id="x-undo">Undo delete</button>`);
     if(its.length>1)A.push(`<button type="button" class="btn danger" id="x-delall">Delete all products</button>`);
-    if(its.some(i=>i._b!=null))H.push(`<div class="hint">Not using all of a product? Tap "part used?", or just type a lower price. Tap a product name to change it.</div>`);
+    if(its.some(i=>i._b!=null))H.push(`<div class="hint">Tap a name to change it, or type a lower price if you didn't use it all.</div>`);
     if(its.length)H.push(`<div class="hint xit-tot">${its.length} product${its.length>1?'s':''} · together ${esc(money.format(tot))} incl GST</div>`);
     if(A.length)H.push(`<div class="xit-acts">${A.join('')}</div>`);
-    box.innerHTML=H.join('');};
+    box.innerHTML=H.join('');box.querySelectorAll('textarea.xit-nm').forEach(fitNm);};
+  const fitNm=t=>{t.style.height='auto';t.style.height=t.scrollHeight+'px';};
   rItems();
   const adjAmt=d=>{const a=$('#x-amt');if(!a||!d)return;const v=parseFloat(a.value);if(!isFinite(v))return;a.value=(Math.max(0,Math.round((v+d)*100)/100)).toFixed(2);};
   if($('#x-its')){const box=$('#x-its');
     box.addEventListener('input',ev=>{const t=ev.target.closest('.xit-p');if(!t)return;const i=its[+t.dataset.ix];if(!i)return;const was=i.price||0;const v=parseFloat(t.value);if(isFinite(v)&&v>=0)i.price=Math.round(v*100)/100;else delete i.price;adjAmt((i.price||0)-was);
       if(i._b!=null&&i.price!=null&&i._b-i.price>0.004)i.full=i._b;else delete i.full;const row=t.closest('.xit'),sb=row&&row.nextElementSibling;if(sb&&sb.classList.contains('xit-sub')){const w=sb.querySelector('.xit-was');if(w)w.textContent=wasTxt(i);}
       const tt=box.querySelector('.xit-tot');if(tt)tt.textContent=its.length+' product'+(its.length>1?'s':'')+' · together '+money.format(its.reduce((a,x)=>a+(x.price||0),0))+' incl GST';});
-    box.addEventListener('input',ev=>{const t=ev.target.closest('.xit-nm');if(!t)return;const i=its[+t.dataset.nm];if(!i)return;i._nm=t.value;});
+    box.addEventListener('input',ev=>{const t=ev.target.closest('.xit-nm');if(!t)return;const i=its[+t.dataset.nm];if(!i)return;i._nm=t.value;fitNm(t);});
     box.addEventListener('change',ev=>{const nm=ev.target.closest('.xit-nm');if(nm){const i=its[+nm.dataset.nm];if(i)dxRename(i,nm.value);rItems();return;}
       const u=ev.target.closest('.xit-u');if(u){const i=its[+u.dataset.ix];if(!i||i._b==null||u.value==='')return;const was=i.price||0;i.price=Math.round(i._b*+u.value*100)/100;if(i._b-i.price>0.004)i.full=i._b;else delete i.full;adjAmt(i.price-was);rItems();return;}
       const pi=ev.target.closest('.xit-p');if(pi){const i=its[+pi.dataset.ix],row=pi.closest('.xit');if(i&&row&&!!row.querySelector('.xit-pt')!==(i.full!=null))rItems();}});
+    box.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.closest('.xit-nm')){ev.preventDefault();ev.target.blur();}});
     box.addEventListener('click',ev=>{const o=ev.target.closest('[data-xopen]');if(o){const i=its[+o.dataset.xopen];if(i&&i._b!=null){if(opn.has(i))opn.delete(i);else opn.add(i);rItems();}return;}
       const d=ev.target.closest('[data-xdel]');if(d){const g=its.splice(+d.dataset.xdel,1)[0];if(g){unpart(g);g._ix=+d.dataset.xdel;gone.push(g);adjAmt(-(g.price||0));}rItems();return;}
       if(ev.target.closest('#x-undo')){const g=gone.pop();if(g){const ix=Math.min(g._ix,its.length);delete g._ix;its.splice(ix,0,g);adjAmt(g.price||0);}rItems();return;}
