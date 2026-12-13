@@ -639,6 +639,8 @@ main{position:relative}
 .xit-n{flex:1;min-width:0;font-size:15px;line-height:1.3;color:var(--ink);overflow-wrap:anywhere}
 .xit-p.input{flex:none;width:96px;text-align:right;padding:8px 10px;margin:0}
 .xit-tot{margin-top:8px}
+.xit-n.xit-nm{background:none;border:0;border-bottom:1px dashed var(--line);border-radius:0;padding:4px 0;margin:0;font:inherit;font-size:15px;color:var(--ink)}
+button.xit-used{border:0;cursor:pointer;white-space:nowrap}
 button.xit-n{background:none;border:0;padding:0;margin:0;text-align:left;font:inherit;font-size:15px;color:var(--ink);cursor:pointer;-webkit-tap-highlight-color:transparent}
 .xit-pt{display:inline-block;margin-left:6px;font-size:11px;padding:1px 6px;border-radius:8px;background:rgba(240,180,40,.22);color:var(--ink);vertical-align:1px}
 .xit-sub{display:flex;align-items:center;gap:8px;padding:6px 0 8px;border-bottom:1px solid var(--line)}
@@ -2192,6 +2194,7 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
       Object.keys(B).forEach(function(id){if(!(id in A)){o[id]=B[id];return;}
         var x=A[id],y=B[id];if(JSON.stringify(x)===JSON.stringify(y))return;
         if(k==='meta'&&(id==='xlinks'||id==='irdpay')&&x&&y&&x.map&&y.map){var lm=Object.assign({},x.map);Object.keys(y.map).forEach(function(n){var p=lm[n],q=y.map[n];if(!p||(+(q&&q.at)||0)>(+(p&&p.at)||0)||((+(q&&q.at)||0)===(+(p&&p.at)||0)&&preferB))lm[n]=q;});o[id]=Object.assign({},x,y,{map:lm,updated:Math.max(+x.updated||0,+y.updated||0)});return;}
+        if(k==='meta'&&id==='namemap'&&x&&y&&x.map&&y.map){var nmm=Object.assign({},x.map);Object.keys(y.map).forEach(function(n){var p0=nmm[n],q0=y.map[n];if(!p0||(+q0.at||0)>=(+p0.at||0))nmm[n]=q0;});o[id]={map:nmm,updated:Math.max(+x.updated||0,+y.updated||0)};return;}
         if(k==='meta'&&id==='xeropacks'&&x&&y&&x.map&&y.map){o[id]=Object.assign({},x,y,{map:preferB?Object.assign({},x.map,y.map):Object.assign({},y.map,x.map)});return;}
         var ux=+(x&&x.updated)||0,uy=+(y&&y.updated)||0;
         o[id]=ux!==uy?(uy>ux?y:x):(preferB?y:x);});
@@ -2690,12 +2693,12 @@ function gstDiv(L,cls){if(!(L.ex>0))return '';const rs=[...L.rates].filter(r=>r>
 function tClock(t){const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes());} /* 24-hour HH:MM */
 function tDate(t){const d=new Date(t);return pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear();}
 function cap(s){return s.charAt(0).toUpperCase()+s.slice(1);}
-function normItems(a){return Array.isArray(a)?a.map(i=>{const o={name:String((i&&i.name)||'').trim(),colour:String((i&&i.colour)||'').trim(),qty:+(i&&i.qty)||1};const pr=parseFloat(i&&i.price);if(isFinite(pr)&&pr>=0)o.price=Math.round(pr*100)/100;const fu=parseFloat(i&&i.full);if(o.price!=null&&isFinite(fu)&&fu-o.price>0.004)o.full=Math.round(fu*100)/100;return o;}).filter(i=>i.name):[];}
+function normItems(a){return Array.isArray(a)?a.map(i=>{const o={name:String((i&&i.name)||'').trim(),colour:String((i&&i.colour)||'').trim(),qty:+(i&&i.qty)||1};const pr=parseFloat(i&&i.price);if(isFinite(pr)&&pr>=0)o.price=Math.round(pr*100)/100;const fu=parseFloat(i&&i.full);if(o.price!=null&&isFinite(fu)&&fu-o.price>0.004)o.full=Math.round(fu*100)/100;['raw','code','sug'].forEach(k=>{if(i&&i[k])o[k]=String(i[k]);});if(i&&i.shown)o.shown=1;return o;}).filter(i=>i.name):[];}
 /* ---------- simple product names (Claude rewrites receipt lines like "WW LS 101 4L RSN" into "Dulux Wash&Wear Low Sheen 4L") ---------- */
 let pnCache=null,pnSrc=null;
 function pnMap(){const d=state.meta.pnames;if(d!==pnSrc){pnSrc=d;pnCache={};((d&&d.list)||[]).forEach(r=>{if(Array.isArray(r)&&r[0]&&r[1])pnCache[String(r[0]).trim().toLowerCase()]=String(r[1]);});}return pnCache;}
 function simpleName(n){const k=String(n||'').trim().toLowerCase();return pnMap()[k]||n;}
-function itemTxt(i){return simpleName(i.name)+(i.colour?' ('+i.colour+')':'')+(i.qty>1?' x'+(Math.round(i.qty*100)/100):'');}
+function itemTxt(i){if(i.shown)return i.name;return simpleName(i.name)+(i.colour?' ('+i.colour+')':'')+(i.qty>1?' x'+(Math.round(i.qty*100)/100):'');}
 function productsOf(m){if(Array.isArray(m.items)&&m.items.length)return m.items.map(itemTxt);return String(m.description||'').replace(/\(\s*inv[^)]*\)/ig,'').replace(/ · receipt in Xero INV-\d+/ig,'').split(/\s*[,;]\s*/).map(x=>x.trim()).filter(Boolean).map(cap);}
 function prodHtml(m){const p=productsOf(m);return p.length?`<span class="mp">${p.map(x=>`<span>${esc(x)}</span>`).join('')}</span>`:'';}
 const SPLIT=/^([\d.]+)\s*hrs?\s+(.+)$/i;
@@ -3003,8 +3006,86 @@ function parseReceipt(txt,opts){opts=opts||{};const today=opts.today||Date.now()
   r.supplier=rcSupplier(lines,opts.suppliers);if(r.date==null&&r.amount==null&&!RC_BRANDS.some(([re])=>re.test(r.supplier)))r.supplier=''; /* not a receipt */
   if(opts.clients){let hit=null;const low=lines.join(' ').toLowerCase().replace(/\s+/g,' ');
     opts.clients.forEach(([id,nm])=>{const n=String(nm||'').toLowerCase().replace(/\s+/g,' ').trim();if(n.length>=5&&low.includes(n)&&(!hit||n.length>hit[1].length))hit=[id,n];});if(hit)r.client=hit[0];}
+  dxApply(r,lines);
   if(r.supplier)r.found.push('supplier');if(r.date)r.found.push('date');if(r.amount!=null)r.found.push('total');if(r.items.length)r.found.push(r.items.length+' product'+(r.items.length>1?'s':''));
   return r;}
+/* ---------- Dulux tax invoices: product lines, line prices (incl GST), tidy names ---------- */
+const DX_LINE=/^(\d{9})\s+(\*?[A-Z0-9][A-Z0-9.\/]*-[A-Z0-9]*)\s+(.+)$/i;
+const DX_M=/^(\d[\d,]*\.\d{2})$/;
+function dxIs(lines){return lines.some(l=>/dulux\s*new\s*zealand|duluxgroup/i.test(l))||(lines.some(l=>/\bdel\s*dkt\b/i.test(l))&&lines.some(l=>DX_LINE.test(l)));}
+function dxColour(l){ /* "RSN QUARTER BIANCA" or "Quarter Bianca/RSN" */
+  let m=/^RSN\s+(.+)$/i.exec(l)||/^(.+?)\s*\/\s*RSN$/i.exec(l);if(!m)return null;const c=m[1].trim();if(!c||c.length>40||/\d{3}/.test(c))return null;
+  return c.toLowerCase().replace(/(^|[\s\-\/])([a-z])/g,(a,b,d)=>b+d.toUpperCase());}
+function dxNums(s){const t=String(s||'').trim().split(/\s+/).filter(Boolean);return t.length&&t.every(x=>DX_M.test(x)||/^(EA|EACH)$/i.test(x))?t.filter(x=>DX_M.test(x)).map(x=>parseFloat(x.replace(/,/g,''))):null;}
+function dxItems(lines){const out=[];
+  for(let i=0;i<lines.length&&out.length<40;i++){const m=DX_LINE.exec(lines[i]);if(!m)continue;
+    let rest=m[3],qty=1,tail=null,q;
+    if((q=/^(.*?)\s+(\d+(?:\.\d+)?)\s+(EA|EACH)\b\s*(.*)$/i.exec(rest))){rest=q[1];qty=+q[2];tail=q[4];}
+    else if((q=/^(.*?)\s+(\d+\.\d{2,3})\s+(.*)$/.exec(rest))&&dxNums(q[3])&&dxNums(q[3]).length){rest=q[1];qty=+q[2];tail=q[3];}
+    else if((q=/^(.*?)\s+(\d+\.\d{2,3})\s*$/.exec(rest))){rest=q[1];qty=+q[2];tail='';}
+    else if(i+1<lines.length&&(q=/^(\d+\.\d{2,3})\s*(?:EA|EACH)?\b\s*(.*)$/i.exec(lines[i+1]))&&/^\d{9}\s/.test(lines[i])&&!DX_LINE.test(lines[i+1])){ /* quantity and prices on the next line */
+      qty=+q[1];tail=q[2];i++;}
+    let nums=dxNums(tail);
+    if(tail&&nums===null)continue; /* not a product line */
+    nums=nums||[];
+    /* prices on the next line(s), e.g. when a column was split off */
+    for(let j=i+1;nums.length<4&&j<lines.length&&j<=i+4;j++){const n=dxNums(lines[j]);if(!n||!n.length)break;nums=nums.concat(n);}
+    const raw=rest.replace(/\s{2,}/g,' ').trim();if(!/[a-z]{2}/i.test(raw))continue;
+    let colour='';for(let j=i+1;j<lines.length&&j<=i+3;j++){const nx=lines[j];if(DX_LINE.test(nx))break;const c=dxColour(nx);if(c){colour=c;break;}if(!(dxNums(nx)||[]).length)break;}
+    const it={name:raw,raw,code:m[2].replace(/^\*/,'').replace(/-.*$/,'').toUpperCase(),colour,qty:qty>0&&qty<1000?qty:1};
+    if(nums.length){const v=nums[nums.length-1];if(isFinite(v)&&v>=0)it.price=Math.round(v*100)/100;} /* last column: Total Amount Inc GST */
+    out.push(it);}
+  return out;}
+const DX_WORDS={DLX:'Dulux','W&W':'Wash&Wear','KIT&BATH':'Kitchen & Bathroom',LS:'Low Sheen',SGL:'Semi Gloss',INT:'Interior',EXT:'Exterior',PROF:'Professional',PRF:'Professional',
+  PRCN:'Precision',ADH:'Adhesion',PR:'Primer',SLR:'Sealer',UCT:'Undercoat',UCTCL:'Undercoat',WSHD:'Weathershield',WHT:'White',FF:'Fast Flow',FASTFINISH:'Fast Finish',ENL:'Enamel',
+  'M/FIBRE':'Microfibre',TURPS:'Turps',KLIN:'Klingspor',HAYD:'Haydn',ALMX:'Almax',UNIP:'Unipro',TAP:'Tap',CEIL:'Ceiling',FLT:'Flat',DAMR:"Dampney's"};
+const DX_DROP=/^(VW|UNIT|EA)$/i;
+const DX_CAP=/^(Plus|Kitchen|Bathroom|Low|Sheen|Semi|Gloss|Interior|Exterior|Precision|Adhesion|Primer|Sealer|Undercoat|Weathershield|White|Fast|Finish|Enamel|Blue|Trade|Green|Delicate|Ultimate|Surface|Ceiling|Flat|Wash|Original|Scraper|Multi|Purpose|Dampney's|Professional|Microfibre|Polyfilla|Aquanamel|Gap|Sealant|Accessories|Mineral|Turps|Delicate|Tradepack|Masking|Film|Roller|Strength|Max|Flow|Wash&Wear)$/;
+const DX_KEEP=/^(TFB|RCTA|CRC|PAL|WO|HPX|SGL)$/;
+function dxCase(w){if(/\d/.test(w))return w.toLowerCase().replace(/^s(\d)/,'S$1').replace(/(\d)(l|ml|mm|m|g|kg|pk)\b/g,(a,d,u)=>d+(u==='l'?'L':u));
+  if(DX_KEEP.test(w))return w;if(/^[A-Z]\/[A-Z]$/.test(w))return w;
+  return w.charAt(0).toUpperCase()+w.slice(1).toLowerCase();}
+function dxTidy(raw){let s=String(raw||'').trim();if(!s)return s;
+  s=s.replace(/(\d(?:mm|cm|m)?)\s*[xX]\s*(\d)/g,'$1 x $2').replace(/\b(\d+)\s*(PK|PACK)\b/gi,'$1 pack').replace(/\bPK\b/g,'pack');
+  let ws=s.split(/\s+/).filter(w=>!DX_DROP.test(w)).map(w=>{const k=w.toUpperCase();if(DX_WORDS[k])return DX_WORDS[k];
+    if(/[a-z]/.test(w)&&/[A-Z]/.test(w))return w.replace(/^PROF$/i,'Professional'); /* already mixed case: keep */
+    if(/[a-z]/.test(w))return w;return dxCase(w);});
+  ws=ws.map((w,ix)=>ix>0&&/^[A-Z][a-z]+$/.test(w)&&!DX_CAP.test(w)?w.toLowerCase():w);
+  s=ws.join(' ').replace(/\bProf\b/g,'Professional').replace(/\s{2,}/g,' ').trim();
+  /* trade words: tape -> masking tape; microfibre Nmm x Mmm -> Microfibre roller sleeve Nmm nap Mmm */
+  if(/\btap\b|\btape\b/i.test(s)&&!/masking tape/i.test(s)){
+    if(/\btape\b/i.test(s))s=s.replace(/\btape\b/i,'masking tape');
+    else{const mm=/\s(\d+\s*pack\s+)?(\d+(?:\.\d+)?mm)\b/i.exec(s);if(mm)s=s.slice(0,mm.index)+' masking tape'+s.slice(mm.index);else s+=' masking tape';}}
+  s=s.replace(/\b(\d+)\s+pack\s+(\d+(?:\.\d+)?mm)\b/i,'$2 $1 pack');
+  if(/microfibre/i.test(s)&&!/roller|cover|sleeve/i.test(s)){s=s.replace(/\bmicrofibre\b/i,'Microfibre roller sleeve')
+    .replace(/(\d+(?:\.\d+)?mm)\s+x\s+(\d+(?:\.\d+)?mm)/i,'$1 nap $2');}
+  if(s.length<3||!/[a-z]{2}/i.test(s))return String(raw).trim();
+  return s;}
+function dxKey(s){return String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
+function dxCodeOf(i){if(i&&i.code)return String(i.code).toUpperCase();const m=/^\*?([A-Z0-9]{5,})-[A-Z0-9]*\b/i.exec(String(i&&i.name||'').trim());return m?m[1].toUpperCase():'';}
+/* a name the user saved or edited earlier for the same product code or the same receipt text */
+function dxKnown(it){const code=it.code||'',rk=dxKey(it.raw||it.name);
+  const lm=(state.meta.namemap&&state.meta.namemap.map)||{};
+  if(code&&lm['c:'+code]&&lm['c:'+code].name)return lm['c:'+code].name;
+  if(rk&&lm['r:'+rk]&&lm['r:'+rk].name)return lm['r:'+rk].name;
+  let best=null;for(const m of Object.values(state.materials||{})){if(!m||!Array.isArray(m.items))continue;
+    for(const s of m.items){if(!s||!s.name)continue;const sn=simpleName(s.name);if(!sn||dxKey(sn)===dxKey(s.name)&&dxKey(sn)===rk)continue;
+      const sc=dxCodeOf(s),sr=dxKey(s.raw||s.name);
+      if(!((code&&sc===code)||(rk&&sr===rk)))continue;
+      if(dxKey(sn)===sr||/^\*?[A-Z0-9]+-[A-Z0-9]*$/i.test(sn.trim()))continue; /* saved as raw text or just a code: no help */
+      const at=+m.updated||+m.created||0;if(!best||at>=best[0])best=[at,sn];}}
+  return best?best[1]:'';}
+function dxName(it){const k=dxKnown(it);if(k)return k;const pn=simpleName(it.raw||it.name);if(pn!==(it.raw||it.name))return pn;return dxTidy(it.raw||it.name);}
+const DX_CAT=[[/scraper\s*blades?/i,'scraper blades'],[/\bblades?\b/i,'blades'],[/masking tape|\btape\b/i,'tape'],[/microfibre/i,'microfibre roller'],[/roller\s*(sleeve|cover)|\bsleeve\b/i,'roller sleeve'],
+  [/\bbrush/i,'brushes'],[/filler|polyfilla|bog\b/i,'filler'],[/sealant|no more gaps|\bgaps\b/i,'sealant'],[/sanding|sandpaper|\bdiscs?\b/i,'sandpaper'],[/masking film|drop film|drop cloth/i,'masking film'],
+  [/masking paper/i,'masking paper'],[/turps|turpentine|spirits/i,'turps'],[/gloves/i,'gloves'],[/wash&wear|aquanamel|enamel|primer|undercoat|low sheen|semi gloss|\bpaint\b|lustacryl|zylone|weathershield/i,'Paint']];
+function dxWhat(items){const cats=[];items.forEach(i=>{const n=String(i.name||'')+' '+(i.colour?'paint':'');const hit=DX_CAT.find(([re])=>re.test(i.colour&&!/tape|roller|blade/i.test(i.name)?'paint '+n:n));
+    const c=hit?hit[1]:String(i.name||'').toLowerCase();if(c&&!cats.includes(c))cats.push(c);});
+  if(!cats.length)return '';const s=cats.length===1?cats[0]:cats.slice(0,-1).join(', ')+' and '+cats[cats.length-1];return s.charAt(0).toUpperCase()+s.slice(1);}
+function dxApply(r,lines){if(!dxIs(lines))return r;const its=dxItems(lines);if(!its.length)return r;
+  its.forEach(it=>{it.name=dxName(it).slice(0,80);it.sug=it.name;});
+  r.items=its;const w=dxWhat(its);if(w)r.what=w;
+  r.found=r.found.filter(f=>!/product/.test(f));r.found.push(its.length+' product'+(its.length>1?'s':''));return r;}
 /* ---------- end receipt reader ---------- */
 function rcOpts(){return {suppliers:[...new Set(Object.values(state.materials).map(x=>(x.supplier||'').trim()).filter(x=>x.length>=3))],clients:sortedClients().map(([id,c])=>[id,c.name])};}
 function rcLooksEmpty(r){return !r.supplier&&r.amount==null&&!r.date;}
@@ -3024,7 +3105,7 @@ function dupLabel(x){const d=dateVal(x.date).split('-').reverse().join('/');retu
 /* the normal cost form, filled with what was found; nothing is saved until Save is tapped */
 function rcFill(r,file){
   let cid=lastClient&&state.clients[lastClient]?lastClient:null;if(r.client&&state.clients[r.client])cid=r.client;
-  const desc=r.items.slice(0,4).map(i=>i.name).join(', ')+(r.items.length>4?', …':'');
+  const desc=r.what||(r.items.slice(0,4).map(i=>i.name).join(', ')+(r.items.length>4?', …':''));
   const miss=[];if(!r.supplier)miss.push('supplier');if(!r.date)miss.push('date');if(r.amount==null)miss.push('total');
   scanFile=file||null;
   editMaterial(null,{date:r.date||sod(Date.now()),clientId:cid,supplier:r.supplier,description:desc,amount:r.amount!=null?r.amount.toFixed(2):'',items:r.items},
@@ -3108,6 +3189,15 @@ $('#m-add').addEventListener('click',()=>editMaterial(null,{date:sod(Date.now())
 $('#m-out').addEventListener('click',ev=>{const b=ev.target.closest('[data-mat]');if(b)editMaterial(b.dataset.mat,state.materials[b.dataset.mat]);});
 function fileTypeOf(f){const t=(f.type||'').toLowerCase();if(['image/jpeg','image/png','image/webp','image/gif','application/pdf'].includes(t))return t;
   const n=(f.name||'').toLowerCase();if(n.endsWith('.pdf'))return 'application/pdf';if(/\.jpe?g$/.test(n))return 'image/jpeg';if(n.endsWith('.png'))return 'image/png';return t||'';}
+/* product name edited in the form: keep the typed name as it is (colour and quantity are already in the shown text) */
+function dxShown(i){return i.shown?i.name:itemTxt(i);}
+function dxRename(i,v){v=String(v||'').trim();const was=dxShown(i);if(!v||v===was){delete i._nm;return;}
+  if(!i.raw)i.raw=i.name;i.name=v;i.colour='';i.shown=1;if(i.qty>1)i.qty=1;delete i._nm;}
+function dxLearn(items){const map=Object.assign({},(state.meta.namemap&&state.meta.namemap.map)||{});let n=0;
+  (items||[]).forEach(i=>{if(!i||!i.raw||!i.name)return;if(i.sug&&i.name===i.sug)return;if(!i.sug&&!i.shown)return;
+    const nm=String(i.name).trim();if(!nm)return;const code=dxCodeOf(i),rk=dxKey(i.raw);
+    if(code){map['c:'+code]={name:nm,at:Date.now()};n++;}if(rk){map['r:'+rk]={name:nm,at:Date.now()};n++;}});
+  if(n)put('meta','namemap',{map,updated:Date.now()});}
 function editMaterial(id,m,opt){opt=opt||{};const miss=opt.miss||[];
   const sup=new Set();Object.values(state.materials).forEach(x=>x.supplier&&sup.add(x.supplier));
   openSheet(`<h3>${id?'Material cost':'Add material cost'}</h3>${opt.note?`<p class="rc-note">${esc(opt.note)}</p>`:''}<div class="dup-warn" id="x-dup" role="alert" hidden></div>
@@ -3146,11 +3236,11 @@ function editMaterial(id,m,opt){opt=opt||{};const miss=opt.miss||[];
   const unpart=g=>{if(g.full!=null&&g.price!=null){adjAmt(g.full-g.price);g.price=g.full;delete g.full;}};
   const rItems=()=>{const box=$('#x-its');if(!box)return;const H=[];
     if(!its.length)H.push(`<p class="hint">${m.items&&m.items.length||gone.length?'All product lines deleted.':'Not read from the receipt yet.'}</p>`);
-    its.forEach((i,ix)=>H.push(`<div class="xit"><button type="button" class="xit-n" data-xopen="${ix}">${esc(itemTxt(i))}${i.full!=null?'<span class="xit-pt">part used</span>':''}</button><input class="input xit-p" data-ix="${ix}" type="number" inputmode="decimal" step="0.01" min="0" placeholder="$" value="${i.price!=null?esc(i.price):''}" aria-label="Price incl GST"><button type="button" class="pdel" data-xdel="${ix}" aria-label="Delete this product">✕</button></div>`+((opn.has(i)||i.full!=null)&&i._b!=null?`<div class="xit-sub"><select class="input xit-u" data-ix="${ix}" aria-label="How much was used">${usedOpts(i)}</select><span class="xit-was">${esc(wasTxt(i))}</span></div>`:'')));
+    its.forEach((i,ix)=>H.push(`<div class="xit"><input class="xit-n xit-nm" data-nm="${ix}" value="${esc(itemTxt(i))}" aria-label="Product name" autocomplete="off">${i.full!=null?'<span class="xit-pt">part used</span>':''}${i._b!=null?`<button type="button" class="xit-pt xit-used" data-xopen="${ix}" aria-label="Part used">part used?</button>`:''}<input class="input xit-p" data-ix="${ix}" type="number" inputmode="decimal" step="0.01" min="0" placeholder="$" value="${i.price!=null?esc(i.price):''}" aria-label="Price incl GST"><button type="button" class="pdel" data-xdel="${ix}" aria-label="Delete this product">✕</button></div>`+((opn.has(i)||i.full!=null)&&i._b!=null?`<div class="xit-sub"><select class="input xit-u" data-ix="${ix}" aria-label="How much was used">${usedOpts(i)}</select><span class="xit-was">${esc(wasTxt(i))}</span></div>`:'')));
     const tot=its.reduce((a,i)=>a+(i.price||0),0);
     const A=[];if(gone.length)A.push(`<button type="button" class="btn" id="x-undo">Undo delete</button>`);
     if(its.length>1)A.push(`<button type="button" class="btn danger" id="x-delall">Delete all products</button>`);
-    if(its.some(i=>i._b!=null))H.push(`<div class="hint">Not using all of a product? Tap its name, or just type a lower price.</div>`);
+    if(its.some(i=>i._b!=null))H.push(`<div class="hint">Not using all of a product? Tap "part used?", or just type a lower price. Tap a product name to change it.</div>`);
     if(its.length)H.push(`<div class="hint xit-tot">${its.length} product${its.length>1?'s':''} · together ${esc(money.format(tot))} incl GST</div>`);
     if(A.length)H.push(`<div class="xit-acts">${A.join('')}</div>`);
     box.innerHTML=H.join('');};
@@ -3160,7 +3250,9 @@ function editMaterial(id,m,opt){opt=opt||{};const miss=opt.miss||[];
     box.addEventListener('input',ev=>{const t=ev.target.closest('.xit-p');if(!t)return;const i=its[+t.dataset.ix];if(!i)return;const was=i.price||0;const v=parseFloat(t.value);if(isFinite(v)&&v>=0)i.price=Math.round(v*100)/100;else delete i.price;adjAmt((i.price||0)-was);
       if(i._b!=null&&i.price!=null&&i._b-i.price>0.004)i.full=i._b;else delete i.full;const row=t.closest('.xit'),sb=row&&row.nextElementSibling;if(sb&&sb.classList.contains('xit-sub')){const w=sb.querySelector('.xit-was');if(w)w.textContent=wasTxt(i);}
       const tt=box.querySelector('.xit-tot');if(tt)tt.textContent=its.length+' product'+(its.length>1?'s':'')+' · together '+money.format(its.reduce((a,x)=>a+(x.price||0),0))+' incl GST';});
-    box.addEventListener('change',ev=>{const u=ev.target.closest('.xit-u');if(u){const i=its[+u.dataset.ix];if(!i||i._b==null||u.value==='')return;const was=i.price||0;i.price=Math.round(i._b*+u.value*100)/100;if(i._b-i.price>0.004)i.full=i._b;else delete i.full;adjAmt(i.price-was);rItems();return;}
+    box.addEventListener('input',ev=>{const t=ev.target.closest('.xit-nm');if(!t)return;const i=its[+t.dataset.nm];if(!i)return;i._nm=t.value;});
+    box.addEventListener('change',ev=>{const nm=ev.target.closest('.xit-nm');if(nm){const i=its[+nm.dataset.nm];if(i)dxRename(i,nm.value);rItems();return;}
+      const u=ev.target.closest('.xit-u');if(u){const i=its[+u.dataset.ix];if(!i||i._b==null||u.value==='')return;const was=i.price||0;i.price=Math.round(i._b*+u.value*100)/100;if(i._b-i.price>0.004)i.full=i._b;else delete i.full;adjAmt(i.price-was);rItems();return;}
       const pi=ev.target.closest('.xit-p');if(pi){const i=its[+pi.dataset.ix],row=pi.closest('.xit');if(i&&row&&!!row.querySelector('.xit-pt')!==(i.full!=null))rItems();}});
     box.addEventListener('click',ev=>{const o=ev.target.closest('[data-xopen]');if(o){const i=its[+o.dataset.xopen];if(i&&i._b!=null){if(opn.has(i))opn.delete(i);else opn.add(i);rItems();}return;}
       const d=ev.target.closest('[data-xdel]');if(d){const g=its.splice(+d.dataset.xdel,1)[0];if(g){unpart(g);g._ix=+d.dataset.xdel;gone.push(g);adjAmt(-(g.price||0));}rItems();return;}
@@ -3197,7 +3289,7 @@ function editMaterial(id,m,opt){opt=opt||{};const miss=opt.miss||[];
     const [y,mo,d]=dv.split('-').map(Number);
     const wsel=+$('#x-week').value,bw=weekOf(new Date(y,mo-1,d).getTime());
     const out=Object.assign({},m,{week:wsel&&wsel!==bw?wsel:null,date:new Date(y,mo-1,d).getTime(),clientId:$('#x-client').value||null,supplier:$('#x-sup').value.trim(),description:$('#x-desc').value.trim(),amount:Math.round(amt*100)/100,created:m.created||Date.now()});
-    if($('#x-its')&&(Array.isArray(m.items)||its.length||gone.length)){out.items=its.map(i=>{const o=Object.assign({},i);delete o._ix;delete o._b;return o;});if(partLines(its).length&&m.origAmt==null&&!(m.delNames||[]).length&&!partLines(m.items).length&&+m.amount>0)out.origAmt=+m.amount;if(gone.length){out.delItems=delAdd(m,gone);out.delNames=delNm(m,gone);out.delLines=delLn(m,gone);if(m.origAmt==null&&!(m.delNames||[]).length&&+m.amount>0)out.origAmt=+m.amount;}}
+    if($('#x-its')&&(Array.isArray(m.items)||its.length||gone.length)){its.forEach(i=>{if(i._nm!=null)dxRename(i,i._nm);});out.items=its.map(i=>{const o=Object.assign({},i);delete o._ix;delete o._b;delete o._nm;return o;});dxLearn(out.items);if(partLines(its).length&&m.origAmt==null&&!(m.delNames||[]).length&&!partLines(m.items).length&&+m.amount>0)out.origAmt=+m.amount;if(gone.length){out.delItems=delAdd(m,gone);out.delNames=delNm(m,gone);out.delLines=delLn(m,gone);if(m.origAmt==null&&!(m.delNames||[]).length&&+m.amount>0)out.origAmt=+m.amount;}}
     const f=($('#x-file')&&$('#x-file').files[0])||preFile;
     if(f)curSig=await fileSig(f);refreshDup();
     if(curDup.length&&!dupAck){dupAck=true;btn.textContent='Save anyway';const bx=$('#x-dup');try{bx.scrollIntoView({block:'center',behavior:'smooth'});}catch(e){}bx.classList.remove('flash');void bx.offsetWidth;bx.classList.add('flash');return;}
