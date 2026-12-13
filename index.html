@@ -225,6 +225,7 @@ details.arch .client{opacity:.75}
 .mbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .mbtns #m-add{grid-column:1/-1}
 .sheet .dup-warn{font-size:15px;font-weight:600;color:var(--ink);background:rgba(230,60,60,.16);border:2px solid #e03c3c;border-radius:10px;padding:10px 12px;margin:8px 0}.sheet .dup-warn[hidden]{display:none}.sheet .dup-warn.flash{animation:dupflash .5s 3}@keyframes dupflash{50%{background:rgba(230,60,60,.45)}}
+.dl-row{display:flex;align-items:center;gap:10px;margin:2px 0 8px}.dl-row .hint{flex:1;margin:0}.dl-row #dl-stop{min-height:36px;padding:4px 14px}
 .sheet .rc-note{font-size:14px;color:var(--ink);background:rgba(255,200,0,.12);border:1px solid rgba(255,200,0,.35);border-radius:10px;padding:8px 10px;margin:0}
 .sheet .input.miss{border-color:#e0a800;box-shadow:0 0 0 1px #e0a800}
 /* Timesheet */
@@ -1770,6 +1771,8 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
       <button class="btn" id="ap-go">Save the app itself to Google Drive</button>
             <button class="btn" id="mg-export">Export all hours (CSV)</button>
       <button class="btn" id="lf-go">Backup to a file on this phone</button>
+      <button class="btn" id="dl-all">Download all files to this phone</button>
+      <div class="dl-row"><p class="hint" id="dl-st" aria-live="polite"></p><button class="btn" id="dl-stop" hidden>Stop</button></div>
       <button class="btn" id="lf-rs">Restore from a backup file</button>
       <input id="lf-file" type="file" accept="application/json,.json" hidden>
       <p class="hint">A backup file works without Google Drive too: save one now and then (Save to Files / iCloud) and restore it here.</p>
@@ -4234,6 +4237,62 @@ window.__trApp={hasLocalFiles:()=>Object.values(state.materials).some(m=>m&&m.fi
   moveLocalFiles:()=>{if(mcp&&!bkBusy)return runBackup(true);}};
 /* tap on the pill when Google Drive isn't connected: go to Manage jobs, where Connect Google Drive is */
 window.__trOpenBackup=()=>{closeSheet();show('jobs');const m=$('#j-manage');if(m)m.click();setTimeout(()=>{const c=$('#gd-connect'),k=c&&!c.hidden?c:$('#bk-go');if(k)k.scrollIntoView({block:'center',behavior:'smooth'});},250);};
+/* ---------- Download all files to this phone: copies every receipt (incl. noted copies), invoice, floorplan and photo into the same on-phone store the viewer uses (IndexedDB 'drive:<id>'). GET only, only inside TimeRecorderBot. ---------- */
+let dlBusy=false,dlStop=false;
+function dlList(){const out=[],seen=new Set();
+  const add=(id,m,noted,local)=>{const k=local?'local:'+id:id;if(!id||id==='saved'||seen.has(k))return;seen.add(k);out.push({id,m,noted,local:!!local});};
+  Object.values(state.materials).forEach(m=>{if(!m)return;if(m.fileId)add(m.fileId,m,false,true);else if(m.driveId)add(m.driveId,m,false);if(m.notedId)add(m.notedId,m,true);});
+  Object.values(state.invfiles).forEach(f=>{if(f&&f.fileId)add(f.fileId,f,false,true);else if(f&&f.driveId)add(f.driveId,f,false);});
+  return out;}
+async function dlHas(x){try{return !!(window.__trFiles&&await window.__trFiles.get(x.local?x.id:'drive:'+x.id));}catch(e){return false;}}
+async function dlCount(){const L=dlList();let n=0;for(const x of L)if(await dlHas(x))n++;return {have:n,total:L.length};}
+function dlSay(t){const el=$('#dl-st');if(el)el.textContent=t||'';}
+async function dlStatus(){if(dlBusy)return;const c=await dlCount();
+  dlSay(!c.total?'No files to download yet.':c.have+' of '+c.total+' file'+(c.total===1?'':'s')+' saved on this phone'+(c.have<c.total?' · '+(c.total-c.have)+' still only in Google Drive':'')+'.');}
+function dlConnected(){const D=window.__trDrive;return !!(mcp&&D&&D.connected&&D.connected());}
+async function dlAll(){
+  if(dlBusy)return;
+  if(!dlConnected()){dlSay('Connect Google Drive first (tap Connect Google Drive above), then try again.');return;}
+  if(navigator.onLine===false){dlSay('You are offline. Connect to the internet, then tap again.');return;}
+  dlBusy=true;dlStop=false;const btn=$('#dl-all'),stop=$('#dl-stop');btn.disabled=true;stop.hidden=false;
+  const L=dlList(),total=L.length;let saved=0,missing=0,failed=0,quota=false,offline=false,auth=false,stopped=false,done=0;
+  try{
+    for(const x of L){
+      if(dlStop){stopped=true;break;}
+      if(await dlHas(x)){saved++;done++;continue;}
+      if(x.local){failed++;done++;continue;} /* kept only on this phone and missing there: nothing to fetch from Drive */
+      dlSay('Downloading '+(done+1)+' of '+total+'…');
+      let b64=null,type='';
+      try{const r=payloadOf(await mcp.callTool(GD,'download_file_content',{fileId:x.id,hint:dlHint(x.m,x.noted)},{cache:false}));
+        if(r&&typeof r.content==='string'){b64=r.content;type=r.mimeType||'';}}
+      catch(e){const c=e&&e.code;
+        if(c==='not_found_here'){missing++;done++;continue;}
+        if(c==='needs_reauth'||c==='server_not_connected'){auth=true;break;}
+        if(navigator.onLine===false){offline=true;break;}
+        failed++;done++;continue;}
+      if(b64==null){failed++;done++;continue;}
+      /* make sure the copy is really on the phone (the viewer's own save ignores storage errors) */
+      if(!(await dlHas(x))){
+        try{const bin=atob(b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+          await window.__trFiles.put('drive:'+x.id,new Blob([u],{type:type||'application/octet-stream'}));}
+        catch(e){quota=true;break;}}
+      if(await dlHas(x))saved++;else{quota=true;break;}
+      done++;}
+  }catch(e){console.warn('download all',e);failed++;}
+  dlBusy=false;btn.disabled=false;stop.hidden=true;
+  const c=await dlCount();saved=c.have;
+  const tail=(missing?' · '+missing+' not in TimeRecorderBot':'')+(failed?' · '+failed+' could not be downloaded, tap again to retry':'');
+  if(quota)dlSay('Stopped: this phone\'s storage is full. '+saved+' of '+total+' files were saved on this phone before storage filled up. Nothing already saved was lost.');
+  else if(auth)dlSay('Google Drive needs connecting again. '+saved+' of '+total+' files saved on this phone. Tap Connect Google Drive, then try again.');
+  else if(offline)dlSay('The connection dropped. '+saved+' of '+total+' files saved on this phone. Try again when you are back online.');
+  else if(stopped)dlSay('Stopped. '+saved+' of '+total+' files saved on this phone'+tail+'.');
+  else if(saved===total&&!missing&&!failed)dlSay('All '+total+' file'+(total===1?'':'s')+' saved on this phone.');
+  else dlSay(saved+' saved on this phone'+tail+(total?' (of '+total+')':'')+'.');
+}
+$('#dl-all').addEventListener('click',dlAll);
+$('#dl-stop').addEventListener('click',()=>{dlStop=true;dlSay('Stopping…');});
+setTimeout(()=>{dlStatus();},1500);
+
 /* ---------- backup to a file on this phone (works without Google Drive) ---------- */
 function b64OfBlob(bl){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=()=>rej(r.error);r.readAsDataURL(bl);});}
 function blobOfB64(b64,type){const bin=atob(b64);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new Blob([u],{type:type||'application/octet-stream'});}

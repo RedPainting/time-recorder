@@ -1,5 +1,5 @@
 /* Time Recorder service worker: opens offline after the first load. Data is never sent anywhere. */
-const CACHE='time-recorder-v38';
+const CACHE='time-recorder-v39';
 const OCR_CACHE='time-recorder-ocr-v5'; /* the on-phone receipt reader (ocr/v5/, about 11 MB): saved the first time Scan is used, kept across app updates */
 const CORE=['./','index.html','manifest.json','icons/apple-touch-icon.png','icons/icon-192.png','icons/icon-512.png'];
 const SCOPE=new URL(self.registration.scope).pathname; /* e.g. /time-recorder/ */
