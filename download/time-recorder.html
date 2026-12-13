@@ -221,6 +221,10 @@ details.arch .client{opacity:.75}
 .scanbox{display:flex;flex-direction:column;gap:8px;align-items:stretch}
 .scanbox .msg{color:var(--muted);font-size:14px;text-align:center}
 .mbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mbtns #m-add{grid-column:1/-1}
+.sheet .dup-warn{font-size:15px;font-weight:600;color:var(--ink);background:rgba(230,60,60,.16);border:2px solid #e03c3c;border-radius:10px;padding:10px 12px;margin:8px 0}.sheet .dup-warn[hidden]{display:none}.sheet .dup-warn.flash{animation:dupflash .5s 3}@keyframes dupflash{50%{background:rgba(230,60,60,.45)}}
+.sheet .rc-note{font-size:14px;color:var(--ink);background:rgba(255,200,0,.12);border:1px solid rgba(255,200,0,.35);border-radius:10px;padding:8px 10px;margin:0}
+.sheet .input.miss{border-color:#e0a800;box-shadow:0 0 0 1px #e0a800}
 /* Timesheet */
 .ts{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 16px;display:flex;flex-direction:column;gap:14px;font-size:16px;line-height:1.5}
 .ts .addr{font-weight:600;font-size:17px}
@@ -1706,7 +1710,7 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
       <div class="label" id="m-label"></div>
       <button id="m-next" aria-label="Next week">›</button>
     </div>
-    <div class="mbtns"><label class="btn primary" id="m-scan" style="display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden">Scan receipt<input id="m-scanfile" type="file" accept="image/*,application/pdf" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;font-size:0"></label><button class="btn" id="m-add">+ Enter manually</button></div>
+    <div class="mbtns"><button type="button" class="btn primary" id="m-rpaste">Paste receipt</button><label class="btn" id="m-rscan" style="display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden">Scan receipt<input id="m-rscanfile" type="file" accept="image/*,application/pdf" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;font-size:0"></label><button class="btn" id="m-add">+ Enter manually</button></div>
     <div class="rl" id="m-out"></div>
     </div>
     <div id="m-ov" class="section" hidden>
@@ -2911,10 +2915,189 @@ $('#mo-out').addEventListener('click',ev=>{
   const c=ev.target.closest('[data-moc]');if(c){moClient=c.dataset.moc==='-'?'':c.dataset.moc;renderMaterials();window.scrollTo(0,0);return;}
   const b=ev.target.closest('[data-mat]');if(b)editMaterial(b.dataset.mat,state.materials[b.dataset.mat]);});
 
-/* ---------- Scan receipt button: reading receipts isn't available in this app, so it says so ---------- */
+/* ---------- Paste receipt and Scan receipt: read on this phone (free, no AI, nothing sent anywhere) ---------- */
 let scanFile=null;
-$('#m-scanfile').addEventListener('change',()=>{const inp=$('#m-scanfile');const f=inp.files[0];inp.value='';if(f)runScan(f,'');});
-function runScan(f,txt){openSheet(`<h3>Scan receipt</h3><p class="hint" style="font-size:15px">Scanning receipts isn't available in this app. Enter this cost manually for now.</p><button class="btn primary" id="sc-x">OK</button>`);$('#sc-x').addEventListener('click',closeSheet);}
+async function pdfToJpeg(file){const lib=await loadPdfJs();const pdf=await lib.getDocument({data:await file.arrayBuffer()}).promise;
+  const pg=await pdf.getPage(1);const vp0=pg.getViewport({scale:1});const vp=pg.getViewport({scale:Math.min(3,1800/vp0.width)});
+  const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+  await pg.render({canvasContext:g,viewport:vp}).promise;return await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));}
+function toJpeg(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),img=new Image();
+  img.onload=()=>{try{const sc=Math.min(1,2000/Math.max(img.naturalWidth,img.naturalHeight));const c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(img.naturalWidth*sc));c.height=Math.max(1,Math.round(img.naturalHeight*sc));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+    c.toBlob(b=>{URL.revokeObjectURL(u);b?res(b):rej({code:'convert'});},'image/jpeg',0.85);}catch(e){URL.revokeObjectURL(u);rej({code:'convert'});}};
+  img.onerror=()=>{URL.revokeObjectURL(u);rej({code:'convert'});};img.src=u;});}
+/* ---------- read a receipt's text on the phone (no AI, nothing sent anywhere): supplier, date, total incl GST, products ---------- */
+const RC_BRANDS=[[/\bresene\b/i,'Resene'],[/\btradelands\b/i,'Tradelands'],[/\bdulux\b/i,'Dulux'],[/\bbunnings\b/i,'Bunnings'],[/\bmitre\s*-?\s*10\b/i,'Mitre 10'],[/\bplace\s*makers\b/i,'PlaceMakers'],
+  [/\bguthrie\s*bowron\b/i,'Guthrie Bowron'],[/\bwattyl\b/i,'Wattyl'],[/\btaubmans\b/i,'Taubmans'],[/\bhaymes\b/i,'Haymes'],[/\bbenjamin\s*moore\b/i,'Benjamin Moore'],
+  [/\bcolour\s*plus\b/i,'Colourplus'],[/\bcarters\b/i,'Carters'],[/\bhammer\s*hardware\b/i,'Hammer Hardware'],[/\bitm\b/i,'ITM'],[/\btrade\s*depot\b/i,'Trade Depot'],
+  [/\bthe\s*warehouse\b/i,'The Warehouse'],[/\btoolshed\b/i,'Toolshed'],[/\bsika\b/i,'Sika'],[/\bholdfast\b/i,'Holdfast'],[/\bdemand\s*paint/i,'Demand Paint'],[/\bpaint\s*spot\b/i,'Paint Spot']];
+const RC_MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,sept:9,oct:10,nov:11,dec:12};
+const RC_MONEY=/(-?)\s*(?:NZ)?\$?\s?(\d{1,3}(?:[, ]\d{3})+|\d+)[.,](\d{2})(?!\d)|(-?)(?:NZ)?\$\s?(\d+)(?![\d.,])/g;
+function rcMoney(s){const out=[];let m;RC_MONEY.lastIndex=0;
+  while((m=RC_MONEY.exec(s))){if(m[2]!==undefined){const v=parseFloat(m[2].replace(/[, ]/g,'')+'.'+m[3]);out.push(m[1]?-v:v);}else out.push(m[4]?-(+m[5]):+m[5]);}
+  return out.filter(v=>isFinite(v));}
+/* a GST number (e.g. "GST No: 123-456-789"), phone, account or card number: never an amount */
+const RC_NOTAMT=/\bgst\s*(no|number|num|reg|registration|#)|\bgst\s*:\s*\d{2,3}[- ]\d{3}[- ]\d{3}\b|\b\d{2,3}-\d{3}-\d{3}\b|\b(ph|phone|tel|fax|mob|account|acct|a\/c|card\s*no|auth|ref\s*no|invoice\s*no|order\s*no|abn|nzbn)\b/i;
+function rcDates(s){const out=[];let m;const add=(y,mo,d)=>{if(y<100)y+=2000;if(mo>=1&&mo<=12&&d>=1&&d<=31&&y>=2000&&y<=2100){const t=new Date(y,mo-1,d);if(t.getMonth()===mo-1)out.push(t.getTime());}};
+  const r1=/\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4}|\d{2})\b/g;while((m=r1.exec(s)))add(+m[3],+m[2],+m[1]);
+  const r2=/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g;while((m=r2.exec(s)))add(+m[1],+m[2],+m[3]);
+  const r3=/\b(\d{1,2})(?:st|nd|rd|th)?[\s\-.\/]*(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?[\s\-.\/,]*(\d{4}|\d{2})\b/gi;while((m=r3.exec(s)))add(+m[3],RC_MON[m[2].toLowerCase()],+m[1]);
+  const r4=/\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/gi;while((m=r4.exec(s)))add(+m[3],RC_MON[m[1].toLowerCase()],+m[2]);
+  return out;}
+function rcTotalScore(l){const s=l.toLowerCase().replace(/([a-z])0(?=[a-z])|\b0(?=[a-z]{2})/g,(m,a)=>(a||'')+'o'); /* OCR reads O as 0 (T0TAL) */
+  if(/\b(change|tendered|rounding|discount|saving|you saved|points|loyalty|cash out|credit limit|previous balance|opening balance)\b/.test(s))return -1;
+  if(/^\s*gst\b|\bgst\s*(included|inclusive|component|content|amount)\b|\b(includes?|including)\s*(15\s*%\s*)?gst\s*(of|\$|:|\d|$)|\bgst\s*@?\s*15\s*%/.test(s)&&!/\btotal\s*\(?\s*(incl|inc\b|including)/.test(s))return -2;
+  if(/\b(sub\s*-?\s*total|subtotal)\b/.test(s))return 2;
+  if(/\b(excl?\.?|excluding|ex|before)\s*\.?\s*gst\b|\bnet\s*(total|amount)?\b|\bgst\s*excl/.test(s))return 1;
+  if(/\btotal\b.*\b(incl?\.?|including|inc)\s*\.?\s*gst\b|\b(incl?|including)\s*\.?\s*gst\b.*total|\btotal\s*\(?\s*incl/.test(s))return 10;
+  if(/\b(amount|balance|total)\s*(due|payable|owing|to pay)\b|\bgrand\s*total\b|\btotal\s*(amount|paid|nzd|\$)|\bamount\s*paid\b|\binvoice\s*total\b/.test(s))return 9;
+  if(/\btotal\b/.test(s))return 7;
+  if(/\bbalance\b/.test(s))return 6;
+  if(/\b(eftpos|visa|mastercard|master card|amex|credit card|debit|paywave|contactless|paid|purchase|account charge|charged to account)\b/.test(s))return 5;
+  if(/\bgst\b/.test(s))return -2; /* the GST line itself */
+  return 0;}
+const RC_SKIP=/^(tax\s*invoice|invoice|receipt|tax\s*receipt|copy|customer\s*copy|merchant\s*copy|duplicate|page\s*\d|statement|quote|order|sales\s*order|delivery|thank|welcome|www\.|https?:|[\w.+-]+@)/i;
+function rcSupplier(lines,known){const all=lines.join('\n');
+  for(const k of known||[]){if(k&&k.length>=3&&new RegExp('\\b'+k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i').test(all))return k;}
+  let best=null;for(const [re,nm] of RC_BRANDS){const i=lines.findIndex(l=>re.test(l));if(i>=0&&(!best||i<best[0]))best=[i,nm];}if(best)return best[1];
+  for(const l of lines.slice(0,8)){const t=l.replace(/[|*=_~#]+/g,' ').trim();if(t.length<3||!/[a-z]{3}/i.test(t)||RC_SKIP.test(t)||rcDates(t).length||RC_NOTAMT.test(t)||rcMoney(t).length)continue;
+    if(/^\d+\s+\w+\s+(st|street|rd|road|ave|avenue|dr|drive|pl|place|cres|lane|ln|way|tce|terrace|hwy)\b/i.test(t))continue;
+    if(/\b(date|time|cashier|operator|terminal|register|till|customer|bill to|ship to|deliver to)\b/i.test(t))continue;
+    return t.length>40?t.slice(0,40).trim():t;}
+  return '';}
+function parseReceipt(txt,opts){opts=opts||{};const today=opts.today||Date.now();
+  const lines=String(txt||'').replace(/\r/g,'').replace(/[\u00a0\u2009\u202f]/g,' ').split('\n').map(l=>l.replace(/[ \t]+/g,' ').trim()).filter(Boolean);
+  const r={supplier:'',date:null,amount:null,items:[],client:null,found:[]};if(!lines.length)return r;
+
+  /* date: prefer a line that says Date (not Due / Expiry), never in the future */
+  let bd=null;lines.forEach((l,i)=>{const ds=rcDates(l);if(!ds.length)return;const s=l.toLowerCase();
+    let sc=/\b(invoice|tax|trans(action)?|purchase|order)?\s*date\b|\bdated\b/.test(s)?3:1;if(/\b(due|expir|valid|until|pay by|before)\b/.test(s))sc-=4;
+    ds.forEach(d=>{let x=sc-i*0.001;if(d>today+86400000)x-=5;if(d<today-3*366*86400000)x-=2;if(!bd||x>bd[0])bd=[x,d];});});
+  if(bd&&bd[0]>-3)r.date=bd[1];
+  /* total: the line that says Total incl GST / Amount due / Balance …; the amount may be on the next line */
+  const cands=[];let gst=null,excl=null;
+  lines.forEach((l,i)=>{if(RC_NOTAMT.test(l)&&!/\btotal\b/i.test(l))return;const sc=rcTotalScore(l);let vs=rcMoney(l);
+    if(!vs.length&&sc>=5&&i+1<lines.length&&rcTotalScore(lines[i+1])===0&&!RC_NOTAMT.test(lines[i+1]))vs=rcMoney(lines[i+1]);
+    if(!vs.length)return;const v=vs[vs.length-1];
+    if(sc===-2&&v>0)gst=v;if(sc===1&&v>0)excl=v;cands.push({sc,v,i});});
+  const pos=cands.filter(c=>c.v>0);
+  const top=pos.filter(c=>c.sc>=5).sort((a,b)=>b.sc-a.sc||b.v-a.v)[0];
+  if(top)r.amount=top.v;
+  else if(excl!=null&&gst!=null)r.amount=Math.round((excl+gst)*100)/100;
+  else if(pos.length){const mx=pos.filter(c=>c.sc>=0).sort((a,b)=>b.v-a.v)[0];if(mx)r.amount=mx.v;}
+  /* products: lines between the header and the totals that have a name and a price */
+  const stop=cands.filter(c=>c.sc>=1||c.sc===-2).map(c=>c.i);const end=stop.length?Math.min(...stop):lines.length;
+  for(let i=0;i<end&&r.items.length<30;i++){const l=lines[i];const vs=rcMoney(l);if(!vs.length||RC_NOTAMT.test(l)||rcDates(l).length||rcTotalScore(l)!==0)continue;
+    let name=l.replace(RC_MONEY,' ').replace(/\b(ea|each|qty|unit|price|amount)\b\.?/gi,' ');let qty=1,m;
+    if((m=/^\s*(\d+(?:\.\d+)?)\s*(?:x|@|×)\s+/i.exec(name))){qty=+m[1];name=name.slice(m[0].length);}
+    else if((m=/\s(\d+(?:\.\d+)?)\s*(?:x|@|×)\s*$/i.exec(name))){qty=+m[1];name=name.slice(0,m.index);}
+    else if((m=/^\s*(\d{1,3})\s+(?=[a-z])/i.exec(name))&&+m[1]<100){qty=+m[1];name=name.slice(m[0].length);}
+    else if((m=/\s(\d{1,3})\s*$/.exec(name))&&+m[1]<100){qty=+m[1];name=name.slice(0,m.index);}
+    name=name.replace(/^[\s\-–:|*#.]+|[\s\-–:|*#@x×]+$/gi,'').replace(/\s{2,}/g,' ').trim();
+    if(name.length<3||!/[a-z]{2}/i.test(name)||/^\d/.test(name)&&name.length<5)continue;
+    if(/\b(sku|barcode|code)\s*:?\s*$/i.test(name))continue;
+    r.items.push({name:name.slice(0,60),colour:'',qty:qty>0&&qty<1000?qty:1});}
+  r.supplier=rcSupplier(lines,opts.suppliers);if(r.date==null&&r.amount==null&&!RC_BRANDS.some(([re])=>re.test(r.supplier)))r.supplier=''; /* not a receipt */
+  if(opts.clients){let hit=null;const low=lines.join(' ').toLowerCase().replace(/\s+/g,' ');
+    opts.clients.forEach(([id,nm])=>{const n=String(nm||'').toLowerCase().replace(/\s+/g,' ').trim();if(n.length>=5&&low.includes(n)&&(!hit||n.length>hit[1].length))hit=[id,n];});if(hit)r.client=hit[0];}
+  if(r.supplier)r.found.push('supplier');if(r.date)r.found.push('date');if(r.amount!=null)r.found.push('total');if(r.items.length)r.found.push(r.items.length+' product'+(r.items.length>1?'s':''));
+  return r;}
+/* ---------- end receipt reader ---------- */
+function rcOpts(){return {suppliers:[...new Set(Object.values(state.materials).map(x=>(x.supplier||'').trim()).filter(x=>x.length>=3))],clients:sortedClients().map(([id,c])=>[id,c.name])};}
+function rcLooksEmpty(r){return !r.supplier&&r.amount==null&&!r.date;}
+/* duplicate receipt warning: same file (SHA-256, or file name + size) or same supplier + date + total; only warns, never blocks */
+const sigCache=new WeakMap();
+async function fileSig(f){if(!f)return null;if(sigCache.has(f))return sigCache.get(f);
+  const s={name:f.name||'',size:f.size||0,hash:null};
+  try{if(window.crypto&&crypto.subtle&&f.arrayBuffer){const d=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());s.hash=[].map.call(new Uint8Array(d),b=>('0'+b.toString(16)).slice(-2)).join('');}}catch(e){}
+  sigCache.set(f,s);return s;}
+function dupMatches(selfId,sig,sup,dv,amt){const out=[],s=(sup||'').trim().toLowerCase();
+  for(const [mid,x] of Object.entries(state.materials)){if(mid===selfId)continue;
+    const fileHit=!!sig&&((sig.hash&&x.fileHash&&x.fileHash===sig.hash)||(sig.name&&x.fileName&&x.fileName===sig.name&&x.fileSize&&x.fileSize===sig.size));
+    const detHit=!!s&&!!dv&&amt!=null&&!isNaN(amt)&&(x.supplier||'').trim().toLowerCase()===s&&dateVal(x.date)===dv&&Math.round(Math.abs((+x.amount)-amt)*100)<=1;
+    if(fileHit||detHit)out.push({id:mid,x,file:fileHit,det:detHit});}
+  return out;}
+function dupLabel(x){const d=dateVal(x.date).split('-').reverse().join('/');return (x.supplier||'No supplier')+' \u00b7 '+d+' \u00b7 $'+(+x.amount||0).toFixed(2);}
+/* the normal cost form, filled with what was found; nothing is saved until Save is tapped */
+function rcFill(r,file){
+  let cid=lastClient&&state.clients[lastClient]?lastClient:null;if(r.client&&state.clients[r.client])cid=r.client;
+  const desc=r.items.slice(0,4).map(i=>i.name).join(', ')+(r.items.length>4?', …':'');
+  const miss=[];if(!r.supplier)miss.push('supplier');if(!r.date)miss.push('date');if(r.amount==null)miss.push('total');
+  scanFile=file||null;
+  editMaterial(null,{date:r.date||sod(Date.now()),clientId:cid,supplier:r.supplier,description:desc,amount:r.amount!=null?r.amount.toFixed(2):'',items:r.items},
+    {note:'Read from the receipt'+(r.found.length?': '+r.found.join(', '):'')+'. Check each box and the job before you tap Save.'+(miss.length?' Not found: '+miss.join(', ')+', please fill '+(miss.length>1?'them':'it')+' in.':''),miss});}
+/* Paste receipt: reads the clipboard inside the tap; if the phone says no, a box to hold-and-Paste into */
+function rcPasteBox(msg,txt){
+  openSheet(`<h3>Paste receipt</h3><p class="hint" style="font-size:15px">${esc(msg||'Hold your finger in the box below and tap Paste.')}</p>
+  <textarea id="rp-t" class="input" rows="8" style="min-height:170px;font-size:15px" placeholder="Hold here, then tap Paste"></textarea>
+  <p class="err" id="rp-err" hidden></p>
+  <div class="btns"><button class="btn primary" id="rp-go">Fill in the form</button><button class="btn" id="rp-x">Cancel</button></div>
+  <p class="hint">How to copy a receipt: in an email or PDF, hold on the text → Select All → Copy. On a photo of a docket, hold on the writing until it highlights (Live Text) → Select All → Copy.</p>`);
+  const ta=$('#rp-t');if(txt)ta.value=txt;
+  $('#rp-x').addEventListener('click',closeSheet);
+  $('#rp-go').addEventListener('click',()=>{const err=$('#rp-err'),t=ta.value.trim();err.hidden=true;
+    if(t.length<6){err.textContent='Paste the receipt text into the box first.';err.hidden=false;return;}
+    const r=parseReceipt(t,rcOpts());
+    if(rcLooksEmpty(r)){err.textContent='Couldn\'t find a supplier, date or total in this text. Check it is the receipt, or use + Enter manually.';err.hidden=false;return;}
+    rcFill(r,null);});}
+$('#m-rpaste').addEventListener('click',()=>{
+  const cb=navigator.clipboard;if(!cb||!cb.readText){rcPasteBox();return;}
+  let done=false;const t=setTimeout(()=>{if(!done){done=true;rcPasteBox();}},15000);
+  cb.readText().then(txt=>{if(done)return;done=true;clearTimeout(t);txt=String(txt||'').trim();
+    if(txt.length<6){rcPasteBox('Nothing was copied yet. Copy the receipt text first, then hold in the box below and tap Paste.');return;}
+    const r=parseReceipt(txt,rcOpts());
+    if(rcLooksEmpty(r)){rcPasteBox('The copied text doesn\'t look like a receipt (no supplier, date or total found). Check it below, or paste the receipt again.',txt);return;}
+    rcFill(r,null);},
+  ()=>{if(done)return;done=true;clearTimeout(t);rcPasteBox();});});
+/* Scan receipt: the photo is read on this phone (Tesseract, free, works offline after the first time) and kept as the receipt */
+const OCR_DIR=new URL('ocr/v5/',location.href).href;let tessP=null;
+function loadTess(){if(window.Tesseract)return Promise.resolve(window.Tesseract);if(tessP)return tessP;
+  tessP=new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=OCR_DIR+'tesseract.min.js';sc.onload=()=>window.Tesseract?res(window.Tesseract):rej({code:'ocr_load'});sc.onerror=()=>{tessP=null;sc.remove();rej({code:'ocr_load'});};document.head.appendChild(sc);});return tessP;}
+async function pdfText(f){const lib=await loadPdfJs();const pdf=await lib.getDocument({data:await f.arrayBuffer()}).promise;const L=[];
+  for(let p=1;p<=Math.min(3,pdf.numPages);p++){const pg=await pdf.getPage(p);const tc=await pg.getTextContent();let y=null,row=[];
+    tc.items.forEach(it=>{const yy=Math.round(it.transform[5]);if(y!==null&&Math.abs(yy-y)>3){L.push(row.join(' '));row=[];}y=yy;if(it.str.trim())row.push(it.str.trim());});if(row.length)L.push(row.join(' '));}
+  return L.join('\n');}
+async function rcScan(f){
+  let stop=false,worker=null;const isPdf=fileTypeOf(f)==='application/pdf';
+  openSheet(`<h3>Scan receipt</h3><div class="scanbox"><div class="msg" id="sc-msg">Getting the receipt reader ready…</div>
+    <progress id="sc-p" max="100" value="0" style="width:100%;height:10px"></progress><p class="hint" id="sc-first" hidden>The first time, the reader downloads once (about 11 MB). After that it works without internet.</p>
+    <button class="btn" id="sc-stop">Cancel</button></div>`);
+  const msg=t=>{const m=$('#sc-msg');if(m)m.textContent=t;},bar=v=>{const p=$('#sc-p');if(p)p.value=Math.round(v);};
+  $('#sc-stop').addEventListener('click',()=>{stop=true;if(worker)worker.terminate().catch(()=>{});closeSheet();});
+  const fail=(t)=>{if(stop)return;const box=$('#sheet-host .scanbox');if(!box)return;
+    box.innerHTML=`<div class="msg" style="color:var(--ink);font-size:15px">${esc(t)}</div><button class="btn primary" id="sc-paste">Paste receipt instead</button><button class="btn" id="sc-man">Enter manually (keeps the photo)</button><button class="btn" id="sc-x">Close</button>`;
+    $('#sc-x').addEventListener('click',closeSheet);$('#sc-paste').addEventListener('click',()=>rcPasteBox());
+    $('#sc-man').addEventListener('click',()=>rcFill({supplier:'',date:null,amount:null,items:[],client:null,found:[]},f));};
+  try{
+    let text='';
+    if(isPdf){msg('Reading the PDF…');try{text=await pdfText(f);}catch(e){text='';}}
+    if(stop)return;
+    if(!rcLooksEmpty(parseReceipt(text,rcOpts()))){bar(100);}
+    else{
+      const img=isPdf?await pdfToJpeg(f):await toJpeg(f);if(stop)return;
+      const T=await loadTess();if(stop)return;
+      let first=true;try{first=!localStorage.getItem(LS+'.ocrReady');}catch(e){}if(first){const h=$('#sc-first');if(h)h.hidden=false;}
+      worker=await T.createWorker('eng',1,{workerPath:OCR_DIR+'worker.min.js',corePath:OCR_DIR,langPath:OCR_DIR,workerBlobURL:false,gzip:true,
+        logger:m=>{if(stop||!m)return;const p=+m.progress||0;
+          if(m.status==='recognizing text'){msg('Reading the receipt… '+Math.round(p*100)+'%');bar(30+p*70);}
+          else{msg(first?'Downloading the receipt reader (first time only)…':'Getting the receipt reader ready…');bar(Math.min(30,(m.status==='loading language traineddata'?10:m.status==='initializing api'?25:3)+p*5));}}});
+      if(stop){worker.terminate().catch(()=>{});return;}
+      await worker.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
+      const out=await worker.recognize(img);if(stop)return;
+      text=(out&&out.data&&out.data.text)||'';try{localStorage.setItem(LS+'.ocrReady','1');}catch(e){}
+      worker.terminate().catch(()=>{});worker=null;}
+    if(stop)return;
+    window.__lastOcr=text;
+    const r=parseReceipt(text,rcOpts());
+    if(rcLooksEmpty(r)){fail('Couldn\'t read this receipt. Try a sharper, flat photo in good light, or copy the text and use Paste receipt.');return;}
+    rcFill(r,f);toast('Check the details, then Save');
+  }catch(e){console.warn('scan failed',e);if(worker)worker.terminate().catch(()=>{});
+    fail(e&&e.code==='ocr_load'||!navigator.onLine?'The receipt reader couldn\'t be downloaded. It needs internet the first time. Try again with signal, or use Paste receipt or Enter manually.'
+      :e&&e.code==='convert'?'This photo format can\'t be opened. Take the photo with the camera option, or use a JPEG or PDF.'
+      :'Couldn\'t read this receipt on the phone. Use Paste receipt, or Enter manually and the photo is still kept.');}}
+{const inp=$('#m-rscanfile');/* 4c5c9b6 pattern: the input handles its own change; redraws wait while the picker is open */
+
+  inp.onchange=()=>{const f=inp.files&&inp.files[0];inp.value='';if(f)rcScan(f).catch(e=>console.warn('scan',e));};}
 
 $('#m-next').addEventListener('click',()=>{const d=new Date(mAnchor);d.setDate(d.getDate()+7);mAnchor=d.getTime();renderMaterials();});
 $('#m-label').addEventListener('click',()=>{mAnchor=Date.now();renderMaterials();});
@@ -2922,19 +3105,19 @@ $('#m-add').addEventListener('click',()=>editMaterial(null,{date:sod(Date.now())
 $('#m-out').addEventListener('click',ev=>{const b=ev.target.closest('[data-mat]');if(b)editMaterial(b.dataset.mat,state.materials[b.dataset.mat]);});
 function fileTypeOf(f){const t=(f.type||'').toLowerCase();if(['image/jpeg','image/png','image/webp','image/gif','application/pdf'].includes(t))return t;
   const n=(f.name||'').toLowerCase();if(n.endsWith('.pdf'))return 'application/pdf';if(/\.jpe?g$/.test(n))return 'image/jpeg';if(n.endsWith('.png'))return 'image/png';return t||'';}
-function editMaterial(id,m){
+function editMaterial(id,m,opt){opt=opt||{};const miss=opt.miss||[];
   const sup=new Set();Object.values(state.materials).forEach(x=>x.supplier&&sup.add(x.supplier));
-  openSheet(`<h3>${id?'Material cost':'Add material cost'}</h3>
-  <div class="field"><label for="x-date">Date</label><input id="x-date" class="input" type="date" value="${dateVal(m.date)}"></div>
+  openSheet(`<h3>${id?'Material cost':'Add material cost'}</h3>${opt.note?`<p class="rc-note">${esc(opt.note)}</p>`:''}<div class="dup-warn" id="x-dup" role="alert" hidden></div>
+  <div class="field"><label for="x-date">Date</label><input id="x-date" class="input${miss.includes('date')?' miss':''}" type="date" value="${dateVal(m.date)}"></div>
   <div class="field"><label for="x-client">Job</label><select id="x-client" class="input"></select></div>
-  <div class="field"><label for="x-sup">Supplier</label><input id="x-sup" class="input" list="x-suplist" value="${esc(m.supplier)}" placeholder="e.g. Bunnings, ITM" autocomplete="off"><datalist id="x-suplist">${[...sup].sort().map(x=>`<option value="${esc(x)}">`).join('')}</datalist></div>
+  <div class="field"><label for="x-sup">Supplier</label><input id="x-sup" class="input${miss.includes('supplier')?' miss':''}" list="x-suplist" value="${esc(m.supplier)}" placeholder="e.g. Bunnings, ITM" autocomplete="off"><datalist id="x-suplist">${[...sup].sort().map(x=>`<option value="${esc(x)}">`).join('')}</datalist></div>
   <div class="field"><label for="x-desc">What</label><input id="x-desc" class="input" value="${esc(m.description)}" placeholder="e.g. Timber, screws, paint" autocomplete="off"></div>
   ${(m.items&&m.items.length)||(id&&(m.fileId||m.driveId))?`<div class="field"><label>Products and prices</label><div id="x-its"></div></div>`:''}
   <div class="field"><label for="x-week">Invoice week</label><select id="x-week" class="input"></select></div>
-  <div class="field"><label for="x-amt">Amount incl GST (NZD)</label><input id="x-amt" class="input" type="number" inputmode="decimal" step="0.01" min="0" value="${m.amount===''?'':esc(m.amount)}"></div>
+  <div class="field"><label for="x-amt">Amount incl GST (NZD)</label><input id="x-amt" class="input${miss.includes('total')?' miss':''}" type="number" inputmode="decimal" step="0.01" min="0" value="${m.amount===''?'':esc(m.amount)}"></div>
   <div class="field filebox"><label for="x-file">Supplier invoice (photo or PDF)</label>
     ${(m.fileId||m.driveId)&&id?`<div class="cur">Attached: ${esc(m.fileName||'invoice')} <button type="button" class="inv" data-view="${esc(id)}">View</button></div>`:''}
-    ${scanFile&&!id?`<div class="cur">Scanned: ${esc(scanFile.name||'receipt')} (saved with this cost)</div>`:''}
+    ${scanFile&&!id?`<div class="cur">Receipt photo: ${esc(scanFile.name||'receipt')} (saved with this cost)</div>`:''}
     ${(mcp||assets)?`<input id="x-file" class="input" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,image/*"><p class="hint">Saved straight to your Google Drive (TimeRecorderBot → Receipts).</p>`:'<p class="hint">Attaching files works when Google Drive is connected (Manage jobs → Connect Google Drive).</p>'}</div>
   ${id&&m.fileType==='application/pdf'&&(m.driveId||m.fileId)&&mcp?`<div class="field filebox" id="x-notebox"><label for="x-wrong">Job note on the invoice</label>
     <p class="hint">Saves a copy of this invoice with a yellow note showing the job above, plus any products you deleted ("Not for this job"). The original stays as it is.</p>
@@ -2992,6 +3175,16 @@ function editMaterial(id,m){
       err.textContent=e&&e.code==='pdf'?'This PDF could not be opened to add the note.':mcpMsg(e,'Could not save the noted copy. Try again.');err.hidden=false;}
   });
   const preFile=id?null:scanFile;scanFile=null;
+  let curSig=null,curDup=[],dupKey='',dupAck=false;
+  const refreshDup=()=>{const box=$('#x-dup');if(!box)return;
+    const dv=$('#x-date').value,a=parseFloat($('#x-amt').value);curDup=dupMatches(id,curSig,$('#x-sup').value,dv,isNaN(a)?null:a);
+    const key=curDup.map(d=>d.id+(d.file?'f':'')+(d.det?'d':'')).join(',');if(key!==dupKey){dupKey=key;dupAck=false;const sb=$('#x-save');if(sb&&!sb.disabled)sb.textContent='Save';}
+    if(!curDup.length){box.hidden=true;box.textContent='';return;}
+    const d0=curDup[0],more=curDup.length>1?' (and '+(curDup.length-1)+' more)':'';
+    box.textContent='Heads up: '+(d0.det?'you already saved a matching receipt':'this file is one you already saved')+' \u2014 '+dupLabel(d0.x)+more+'. Only save if this is a separate purchase.';box.hidden=false;};
+  ['#x-date','#x-sup','#x-amt'].forEach(s=>{const el=$(s);if(el){el.addEventListener('input',refreshDup);el.addEventListener('change',refreshDup);}});
+  if($('#x-file'))$('#x-file').addEventListener('change',async()=>{const f=$('#x-file').files[0];curSig=f?await fileSig(f):null;refreshDup();});
+  if(!id){refreshDup();if(preFile)fileSig(preFile).then(s=>{curSig=s;refreshDup();});}
   $('#x-cancel').addEventListener('click',closeSheet);
   if(id)armDelete($('#x-del'),async()=>{const fid=m.fileId;remove('material',id);closeSheet();toast('Deleted');if(fid&&assets){try{await assets.delete(fid);}catch(e){}}});
   $('#x-save').addEventListener('click',async()=>{
@@ -3003,6 +3196,9 @@ function editMaterial(id,m){
     const out=Object.assign({},m,{week:wsel&&wsel!==bw?wsel:null,date:new Date(y,mo-1,d).getTime(),clientId:$('#x-client').value||null,supplier:$('#x-sup').value.trim(),description:$('#x-desc').value.trim(),amount:Math.round(amt*100)/100,created:m.created||Date.now()});
     if($('#x-its')&&(Array.isArray(m.items)||its.length||gone.length)){out.items=its.map(i=>{const o=Object.assign({},i);delete o._ix;delete o._b;return o;});if(partLines(its).length&&m.origAmt==null&&!(m.delNames||[]).length&&!partLines(m.items).length&&+m.amount>0)out.origAmt=+m.amount;if(gone.length){out.delItems=delAdd(m,gone);out.delNames=delNm(m,gone);out.delLines=delLn(m,gone);if(m.origAmt==null&&!(m.delNames||[]).length&&+m.amount>0)out.origAmt=+m.amount;}}
     const f=($('#x-file')&&$('#x-file').files[0])||preFile;
+    if(f)curSig=await fileSig(f);refreshDup();
+    if(curDup.length&&!dupAck){dupAck=true;btn.textContent='Save anyway';const bx=$('#x-dup');try{bx.scrollIntoView({block:'center',behavior:'smooth'});}catch(e){}bx.classList.remove('flash');void bx.offsetWidth;bx.classList.add('flash');return;}
+    if(f){out.fileSize=f.size;if(curSig&&curSig.hash)out.fileHash=curSig.hash;}
     if(f&&(mcp||assets)){const type0=fileTypeOf(f);
       if(!['image/jpeg','image/png','image/webp','image/gif','application/pdf'].includes(type0)){err.textContent='This file type can\'t be stored. Use a photo (JPEG/PNG) or a PDF.';err.hidden=false;return;}
       btn.disabled=true;btn.textContent='Saving to Google Drive…';
