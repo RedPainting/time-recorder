@@ -2902,7 +2902,7 @@ $('#mp-q').addEventListener('input',()=>renderProducts());
 /* deleted product lines are remembered per receipt, so reading the receipt again leaves them out */
 function delNm(m,items){const L=(m.delNames||[]).slice();items.forEach(i=>{if(!i||!i.name)return;const t=itemTxt(i);if(!L.includes(t))L.push(t);});return L;}
 /* deleted products with their price (incl GST), kept so the noted copy can show what was taken off the total */
-function delLn(m,items){const L=(m.delLines||[]).map(x=>Object.assign({},x));items.forEach(i=>{if(!i||!i.name)return;const t=itemTxt(i);if(!L.some(x=>x.t===t))L.push({t,p:i.price!=null?i.price:null});});return L;}
+function delLn(m,items){const L=(m.delLines||[]).map(x=>Object.assign({},x));items.forEach(i=>{if(!i||!i.name)return;const t=itemTxt(i);if(!L.some(x=>x.t===t))L.push({t,p:i.price!=null?i.price:null,raw:i.raw||'',code:dxCodeOf(i)||''});});return L;}
 /* part of a product not used: the receipt price is kept in 'full', the price for this job in 'price'; the rest goes on the job note */
 function partLines(items){return (items||[]).filter(i=>i&&i.name&&i.full!=null&&i.price!=null&&i.full-i.price>0.004).map(i=>({t:itemTxt(i)+' (part not used)',p:Math.round((i.full-i.price)*100)/100}));}
 function delAdd(m,items){const L=(m.delItems||[]).slice();items.forEach(i=>{const n=String((i&&i.name)||'').trim().toLowerCase();if(n&&!L.includes(n))L.push(n);});return L;}
@@ -3338,10 +3338,52 @@ function loadPdfJs(){if(pdfJsP)return pdfJsP;const B='https://cdnjs.cloudflare.c
   pdfJsP=new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=B+'pdf.min.js';
     sc.onload=()=>{const J=window.pdfjsLib;if(!J){pdfJsP=null;rej({code:'pdf'});return;}J.GlobalWorkerOptions.workerSrc=B+'pdf.worker.min.js';res(J);};
     sc.onerror=()=>{pdfJsP=null;rej({code:'pdf'});};document.head.appendChild(sc);});return pdfJsP;}
+/* ---------- adjusted copy: find the product rows on the printed invoice (pdf.js text positions) ---------- */
+const pgItemsCache=new WeakMap();
+async function pageItems(buf){
+  if(pgItemsCache.has(buf))return pgItemsCache.get(buf);
+  const p=(async()=>{const J=await loadPdfJs();const pdf=await J.getDocument({data:new Uint8Array(buf.slice(0)),isEvalSupported:false}).promise;
+    const pg=await pdf.getPage(1);const tc=await pg.getTextContent();
+    return tc.items.filter(i=>i.str&&i.str.trim()).map(i=>({s:i.str.trim(),x:i.transform[4],y:i.transform[5],w:i.width,h:Math.max(5,Math.abs(i.transform[3])||i.height||8)}));})();
+  pgItemsCache.set(buf,p);p.catch(()=>pgItemsCache.delete(buf));return p;}
+const RX_MONEY=/^\$?\d{1,3}(?:,\d{3})*\.\d{2}$/;
+function rxToks(s){s=String(s||'').replace(/[\u2212\u2013\u2014]/g,'-').split(/\s+/).map(w=>DX_WORDS[w.toUpperCase()]||w).join(' ').toLowerCase()
+    .replace(/(\d+)\s*(?:pk|pack|pce|pcs)\b/g,'$1 pack');
+  return (s.match(/[a-z0-9]+/g)||[]).filter(t=>!/^(unit|ea|each|the|and|of|part|not|used)$/.test(t)&&!/^[a-z]*\d{5,}[a-z0-9]*$/.test(t));}
+function rxHit(a,b){return a===b||(a.length>=3&&b.length>a.length&&b.startsWith(a));}
+function rxScore(rowT,tgtT){if(!rowT.length||!tgtT.length)return 0;
+  const m=rowT.filter(r=>tgtT.some(t=>rxHit(r,t))).length,back=tgtT.filter(t=>rowT.some(r=>rxHit(r,t))).length,rc=m/rowT.length,tc=back/tgtT.length;
+  return m>=2&&rc>=0.6&&tc>=0.5?rc+tc:0;}
+/* targets: [{t,raw,code,prices:[…]}]; returns, per target, the row found on the page (or null) */
+async function findRows(buf,targets){
+  const its=await pageItems(buf);const rows=[];
+  its.slice().sort((a,b)=>b.y-a.y||a.x-b.x).forEach(i=>{const r=rows.find(r=>Math.abs(r.y-i.y)<2.5);if(r)r.it.push(i);else rows.push({y:i.y,it:[i]});});
+  rows.sort((a,b)=>b.y-a.y);rows.forEach(r=>{r.it.sort((a,b)=>a.x-b.x);});
+  const cand=[];
+  rows.forEach((r,ri)=>{const lab=r.it.map(i=>i.s).join(' ');
+    const mons=r.it.filter(i=>RX_MONEY.test(i.s.replace(/\s+/g,''))).map(i=>parseFloat(i.s.replace(/[$,\s]/g,'')));
+    if(!mons.length||/\b(sub\s*-?total|total|gst|amount\s+(due|payable)|balance|levy|discount|saving)\b/i.test(lab))return;
+    const desc=r.it.filter(i=>!RX_MONEY.test(i.s.replace(/\s+/g,''))&&!/^[\d.,\s$]+$/.test(i.s)&&!/^(EA|EACH)$/i.test(i.s));
+    if(!desc.length)return;const toks=rxToks(desc.map(i=>i.s).join(' ')),up=lab.toUpperCase().replace(/[\s*]/g,'');
+    cand.push({ri,r,toks,up,mons});});
+  const pairs=[];
+  targets.forEach((g,gi)=>{const texts=[g.t,g.raw].filter(Boolean).map(t=>rxToks(String(t).replace(/\s*\([^)]*\)/g,' ').replace(/\s+x\d+(?:\.\d+)?\s*$/i,'')));
+    cand.forEach(c=>{let sc=0;
+      if(g.code&&String(g.code).length>=5&&c.up.includes(String(g.code).toUpperCase()))sc=3;
+      else texts.forEach(t=>{sc=Math.max(sc,rxScore(c.toks,t));});
+      if(!sc)return;if((g.prices||[]).some(p=>p!=null&&c.mons.some(v=>Math.abs(v-p)<0.011)))sc+=0.5;
+      pairs.push({gi,c,sc});});});
+  pairs.sort((a,b)=>b.sc-a.sc);const out=targets.map(()=>null),used=new Set();
+  pairs.forEach(p=>{if(out[p.gi]||used.has(p.c.ri))return;used.add(p.c.ri);
+    const r=p.c.r,it=r.it.filter((i,k)=>!(k===0&&/^\d{9}$/.test(i.s)&&r.it.length>2));
+    const spans=[{x0:it[0].x,x1:Math.max(...it.map(i=>i.x+i.w)),y:r.y,h:Math.max(...it.map(i=>i.h))}];
+    const nx=rows[p.c.ri+1];  /* a colour line under a Dulux product ("RSN ...") belongs to it */
+    if(nx&&!used.has(p.c.ri+1)&&nx.it.every(i=>!RX_MONEY.test(i.s))&&/\brsn\b/i.test(nx.it.map(i=>i.s).join(' '))&&r.y-nx.y<spans[0].h*2.8)
+      spans.push({x0:nx.it[0].x,x1:Math.max(...nx.it.map(i=>i.x+i.w)),y:nx.y,h:Math.max(...nx.it.map(i=>i.h))});
+    out[p.gi]={spans};});
+  return {rows:out,rects:its.map(i=>({x:i.x,y:i.y-i.h*0.25,w:i.w,h:i.h*1.2}))};}
 async function findTotal(buf,want){
-  const J=await loadPdfJs();const pdf=await J.getDocument({data:new Uint8Array(buf.slice(0)),isEvalSupported:false}).promise;
-  const pg=await pdf.getPage(1);const tc=await pg.getTextContent();
-  const its=tc.items.filter(i=>i.str&&i.str.trim()).map(i=>({s:i.str.trim(),x:i.transform[4],y:i.transform[5],w:i.width,h:Math.max(5,Math.abs(i.transform[3])||i.height||8)}));
+  const its=await pageItems(buf);
   const rows=[];its.forEach(i=>{const r=rows.find(r=>Math.abs(r.y-i.y)<2.5);if(r)r.it.push(i);else rows.push({y:i.y,it:[i]});});
   const num=t=>{const q=/^(?:NZ)?\$?\s*(\d{1,3}(?:,\d{3})*|\d+)\.(\d{2})$/.exec(t.replace(/\s+/g,''));return q?+(q[1].replace(/,/g,'')+'.'+q[2]):null;};
   const bad=/sub|ex(cl)?\.?\s*gst|gst\s*total|total\s*gst|paid|levy|discount|determined|waste/i;let best=null,bs=-1;
@@ -3357,20 +3399,34 @@ async function makeNotedCopy(m,job,wrong,dels,auto){
   let doc;try{doc=await L.PDFDocument.load(buf,{ignoreEncryption:true});}catch(e){throw {code:'pdf'};}
   const pg=doc.getPage(0),{width:W,height:H}=pg.getSize();
   const reg=await doc.embedFont(L.StandardFonts.Helvetica),bold=await doc.embedFont(L.StandardFonts.HelveticaBold);
-  const red=L.rgb(0.8,0.12,0.12),ink=L.rgb(0,0,0),pale=L.rgb(1,0.96,0.62);
-  const clean=t=>String(t).replace(/[−–—]/g,'-').replace(/[^\x20-\x7E -ÿ]/g,'');
+  const red=L.rgb(0.8,0.12,0.12),ink=L.rgb(0,0,0),white=L.rgb(1,1,1);
+  const clean=t=>String(t).replace(/[−–—]/g,'-').replace(/[^\x20-\x7E -ÿ]/g,'');
   const $$=v=>money.format(v);
-  /* each line: [font,size,colour,text,space above] */
-  const lines=[[bold,7,red,'NOTE ADDED BY RED PAINTING · '+tDate(Date.now()),0],[bold,11,ink,clean('Job: '+job),14]];
-  if(!(auto&&!wrong))lines.push([reg,7,ink,clean(wrong?'Order no. on the invoice ('+wrong+') was entered wrong.':'Job reference on the invoice was entered wrong.'),12]);
-  /* products deleted in the app: "Not for this job:" with their price, wrapped over as many lines as needed */
+  /* adjusted copy: a small label, the product rows that are not for this job struck through in red, the new total by the printed total */
+  const lines=[[bold,6.5,red,'ADJUSTED BY RED PAINTING · '+tDate(Date.now()),0],[bold,9,ink,clean('Job: '+job),11]];
+  if(!(auto&&!wrong))lines.push([reg,7,ink,clean(wrong?'Order no. on the invoice ('+wrong+') was entered wrong.':'Job reference on the invoice was entered wrong.'),11]);
+  /* products not for this job: deleted in the app (struck through in full) or partly used (struck through, with what was used) */
   const dn=(dels||m.delNames||[]).map(clean).filter(Boolean);
   const pr={};(m.delLines||[]).forEach(x=>{if(x&&x.t&&x.p!=null)pr[clean(x.t)]=x.p;});
   const pts=partLines(m.items).map(x=>({t:clean(x.t),p:x.p}));pts.forEach(x=>{if(!dn.includes(x.t))dn.push(x.t);pr[x.t]=x.p;});
+  const TG=[];
+  dn.forEach(k=>{if(pts.some(x=>x.t===k))return;const ln=(m.delLines||[]).find(x=>x&&clean(x.t)===k)||{};TG.push({key:k,kind:'del',t:k,raw:ln.raw||'',code:ln.code||'',prices:[ln.p],p:pr[k]});});
+  (m.items||[]).filter(i=>i&&i.name&&i.full!=null&&i.price!=null&&i.full-i.price>0.004).forEach(i=>{const k=clean(itemTxt(i)+' (part not used)');
+    TG.push({key:k,kind:'part',t:clean(itemTxt(i)),raw:i.raw||'',code:dxCodeOf(i),prices:[i.full,i.price],p:pr[k],used:i.price,full:i.full});});
+  let R=null;if(TG.length){try{R=await Promise.race([findRows(buf,TG),new Promise(r=>setTimeout(()=>r(null),9000))]);}catch(e){console.warn('rows not found',e);R=null;}}
+  /* part-used rows get a small red "used $x of $y" by the row, in free space; if there is none it goes in the label */
+  const taken=[];
+  if(R)TG.forEach((g,k)=>{const rw=R.rows[k];if(!rw||g.kind!=='part')return;
+    const sp=rw.spans[0],lt=clean('used '+$$(g.used)+' of '+$$(g.full)),lw=bold.widthOfTextAtSize(lt,6.5),lh=8,rects=[...R.rects,...taken];
+    const cands=[[sp.x1-lw,sp.y-sp.h*0.3-lh-1],[sp.x0,sp.y-sp.h*0.3-lh-1],[sp.x1-lw,sp.y+sp.h*0.95+1],[sp.x0,sp.y+sp.h*0.95+1]];
+    const at=cands.find(([cx,cy])=>cx>=4&&cx+lw<=W-4&&!rects.some(r=>r.x<cx+lw+1&&r.x+r.w>cx-1&&r.y<cy+lh&&r.y+r.h>cy));
+    if(at){rw.label={t:lt,x:at[0],y:at[1]};taken.push({x:at[0],y:at[1],w:lw,h:lh});}else R.rows[k]=null;});
+  /* anything whose row can't be found is listed in the label, as before */
+  const missing=[];TG.forEach((g,k)=>{if(!(R&&R.rows[k]))missing.push(g.key);});
   const maxW=Math.max(226,Math.min(W*0.5,360)-16);
-  if(dn.length){let cur='Not for this job: ',first=true;
-    dn.forEach((t,k)=>{const add=t+(pr[t]!=null?' '+$$(pr[t]):'')+(k<dn.length-1?', ':'');if(reg.widthOfTextAtSize(cur+add,7)>maxW&&cur.trim()){lines.push([reg,7,red,cur.trimEnd(),first?12:10]);first=false;cur='';}cur+=add;});
-    if(cur.trim())lines.push([reg,7,red,cur.trimEnd(),first?12:10]);}
+  if(missing.length){let cur='Not for this job: ',first=true;
+    missing.forEach((t,k)=>{const add=t+(pr[t]!=null?' '+$$(pr[t]):'')+(k<missing.length-1?', ':'');if(reg.widthOfTextAtSize(cur+add,7)>maxW&&cur.trim()){lines.push([reg,7,red,cur.trimEnd(),first?11:9]);first=false;cur='';}cur+=add;});
+    if(cur.trim())lines.push([reg,7,red,cur.trimEnd(),first?11:9]);}
   /* the money: printed total, minus what is not for this job, = total for this job */
   const amt=+m.amount;let orig=m.origAmt!=null?+m.origAmt:null;
   if(orig==null&&dn.length){const ps=(m.delLines||[]).filter(x=>x&&x.p!=null).concat(pts);if(ps.length&&ps.length===dn.length)orig=Math.round((amt+ps.reduce((a,x)=>a+x.p,0))*100)/100;}
@@ -3382,30 +3438,35 @@ async function makeNotedCopy(m,job,wrong,dels,auto){
   if(!less)T=null;
   const dulux=/dulux/i.test(m.supplier||'')&&W>H;
   /* Dulux has little room up top: there the money goes only in the note by the total */
-  if(money2&&!(dulux&&T)){if(less)lines.push([reg,7,ink,clean('Receipt total '+$$(orig)+'  -  not for this job '+$$(cut)),12]);
-    lines.push([bold,10,red,clean('TOTAL FOR THIS JOB: '+$$(amt)+' incl GST'),less?13:14]);}
-  const w=Math.max(242,...lines.map(([f,s,,t])=>f.widthOfTextAtSize(t,s)+16));
-  const h=11+lines.slice(1).reduce((a,l)=>a+l[4],0)+7;
+  if(money2&&!(dulux&&T)){if(less)lines.push([reg,7,ink,clean('Receipt total '+$$(orig)+'  -  not for this job '+$$(cut)),11]);
+    lines.push([bold,10,red,clean('TOTAL FOR THIS JOB: '+$$(amt)+' incl GST'),less?12:13]);}
+  const w=Math.max(200,...lines.map(([f,s,,t])=>f.widthOfTextAtSize(t,s)+14));
+  const h=10+lines.slice(1).reduce((a,l)=>a+l[4],0)+6;
   // Dulux tax invoices (landscape A4) have empty space under Project Address; otherwise use the top-right corner
-  const x=dulux?283:Math.max(8,W-w-16),y=dulux?324-(h-46):H-h-16;
-  pg.drawRectangle({x,y,width:w,height:h,color:pale,borderColor:red,borderWidth:1.2});
-  let ty=y+h-11;lines.forEach(([f,s,c,t,g])=>{ty-=g;pg.drawText(t,{x:x+7,y:ty,size:s,font:f,color:c});});
+  const x=dulux?283:Math.max(8,W-w-16),y=dulux?370-h:H-h-16;
+  const box={x,y,w,h};
+  pg.drawRectangle({x,y,width:w,height:h,color:white,borderColor:red,borderWidth:0.9});
+  let ty=y+h-9;lines.forEach(([f,s,c,t,g])=>{ty-=g;pg.drawText(t,{x:x+6,y:ty,size:s,font:f,color:c});});
+  /* strike through each matched row, from the description to the total */
+  taken.push(box);if(R)R.rows.forEach((rw,k)=>{if(!rw)return;
+    rw.spans.forEach(sp=>pg.drawLine({start:{x:sp.x0-1,y:sp.y+sp.h*0.32},end:{x:sp.x1+1,y:sp.y+sp.h*0.32},thickness:1.1,color:red}));
+    if(rw.label)pg.drawText(rw.label.t,{x:rw.label.x,y:rw.label.y+1.5,size:6.5,font:bold,color:red});});
   /* second note right by the printed total: crossed out, with the new total under it */
   if(T){try{
     {const l1=clean('Total for this job: '+$$(amt)),l2=clean('was '+$$(orig)+'  -  '+$$(cut)+' not for this job');
       const bw=Math.max(bold.widthOfTextAtSize(l1,9),reg.widthOfTextAtSize(l2,6.5))+12,bh=25;
       const right=Math.min(W-6,T.x+T.w+4);let bx=Math.max(6,right-bw);
-      const hit=(yy)=>[...T.rects.map(r=>({x:r.x,y:r.y-r.h*0.25,w:r.w,h:r.h*1.2})),{x,y,w,h}].some(r=>r.x<bx+bw+2&&r.x+r.w>bx-2&&r.y<yy+bh+2&&r.y+r.h>yy-2);
+      const hit=(yy)=>[...T.rects.map(r=>({x:r.x,y:r.y-r.h*0.25,w:r.w,h:r.h*1.2})),...taken].some(r=>r.x<bx+bw+2&&r.x+r.w>bx-2&&r.y<yy+bh+2&&r.y+r.h>yy-2);
       let by=null;const tryAt=(xx,yy)=>{const o=bx;bx=xx;if(!hit(yy)){by=yy;return true;}bx=o;return false;};
       if(!tryAt(Math.max(6,right-bw),T.y-5-bh)){const lb=T.lab!=null?T.lab:T.x;for(let d=0;d<=10&&by==null;d++){if(tryAt(Math.max(6,lb-6-bw),T.y+T.h/2-bh/2-d))break;if(tryAt(Math.max(6,lb-6-bw),T.y+T.h/2-bh/2+d))break;}}
       if(by==null)bx=Math.max(6,right-bw);
       for(let d=0;d<=170&&by==null;d+=1){const yy=T.y-5-bh-d;if(yy<6)break;if(!hit(yy))by=yy;}
       for(let d=0;d<=120&&by==null;d+=1){const yy=T.y+T.h+4+d;if(yy+bh>H-6)break;if(!hit(yy))by=yy;}
       pg.drawLine({start:{x:T.x-1,y:T.y+T.h*0.48},end:{x:T.x+T.w+1,y:T.y+T.h*0.48},thickness:1.1,color:red});
-      if(by!=null){pg.drawRectangle({x:bx,y:by,width:bw,height:bh,color:pale,borderColor:red,borderWidth:1.2});
+      if(by!=null){pg.drawRectangle({x:bx,y:by,width:bw,height:bh,color:white,borderColor:red,borderWidth:0.9});
         pg.drawText(l1,{x:bx+6,y:by+bh-11,size:9,font:bold,color:red});pg.drawText(l2,{x:bx+6,y:by+5,size:6.5,font:reg,color:ink});}}}
     catch(e){console.warn('total note failed',e);}}
-  doc.setTitle(clean('Supplier invoice - job note added ('+job+')'));
+  doc.setTitle(clean('Supplier invoice - adjusted for job ('+job+')'));
   const out=await doc.save();
   const name=rcptName(m,'pdf').replace(/\.pdf$/,'')+' - '+job.replace(/[\\/:*?"<>|]+/g,'-')+' (noted).pdf';
   if(m.__test)return out;
