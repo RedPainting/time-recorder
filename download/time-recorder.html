@@ -2092,19 +2092,55 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
   function pickIn(fs,hint){var names=(hint.names||[]).map(function(n){return String(n).toLowerCase();}),files=fs.filter(function(f){return !isDir(f);});
     for(var i=0;i<names.length;i++){var hit=files.filter(function(f){return String(f.name).toLowerCase()===names[i];})[0];if(hit)return hit;}
     var tk=(hint.tokens||[]).map(function(t){return String(t).toLowerCase();}).filter(Boolean);
-    if(tk.length)return files.filter(function(f){var n=String(f.name).toLowerCase();return extOk(f,hint)&&tk.every(function(t){return n.indexOf(t)>=0;});})[0]||null;
+    if(tk.length){var hits=files.filter(function(f){var n=String(f.name).toLowerCase();return extOk(f,hint)&&tk.every(function(t){return n.indexOf(t)>=0;});});
+      if(!hint.noted)return hits[0]||null;
+      /* noted copies: only noted copies. Prefer the ones whose job address fits this job (with/without suburb, small typos);
+         if none does, the job may have been renamed, so use date, supplier, amount and "(noted)" alone. Only exactly one may fit. */
+      hits=hits.filter(function(f){return /\(noted\)/i.test(String(f.name));});
+      var ids={};hits=hits.filter(function(f){if(ids[f.id])return false;ids[f.id]=1;return true;});
+      if(hint.address){var fit=hits.filter(function(f){return notedAddrOk(f.name,hint);});
+        /* none fits: the job may have been renamed. Still never take a copy whose house number is different from this job's */
+        hits=fit.length?fit:hits.filter(function(f){var x=houseNo(notedAddr(f.name)),y=houseNo(hint.address);return !x||!y||x===y;});}
+      return hits.length===1?hits[0]:null;}
     return null;}
+  /* job addresses: "25 Hinau Street" and "25 Hinau Street, Woburn" are the same job; small typos ("Hinau Stret") are allowed, the house number must be exactly the same */
+  var ADDR_ABBR={st:'street',str:'street',rd:'road',ave:'avenue',av:'avenue',dr:'drive',drv:'drive',cres:'crescent',cr:'crescent',pl:'place',tce:'terrace',ter:'terrace',ln:'lane',ct:'court',crt:'court',cl:'close',pde:'parade',hwy:'highway',blvd:'boulevard',sq:'square',gdns:'gardens',hts:'heights',esp:'esplanade',gr:'grove',mt:'mount'};
+  function addrNorm(s){s=String(s||'').toLowerCase().split(',')[0];
+    return s.replace(/[^a-z0-9\/]+/g,' ').trim().split(/\s+/).filter(Boolean).map(function(w){return ADDR_ABBR[w]||w;}).join(' ');}
+  function lev(a,b){var m=a.length,n=b.length,d=[],i,j;if(!m)return n;if(!n)return m;
+    for(i=0;i<=m;i++)d[i]=[i];for(j=0;j<=n;j++)d[0][j]=j;
+    for(i=1;i<=m;i++)for(j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a.charAt(i-1)===b.charAt(j-1)?0:1));
+    return d[m][n];}
+  function fuzzy(a,b){if(a===b)return true;if(!a||!b)return false;var e=lev(a,b);return e<=2||1-e/Math.max(a.length,b.length)>=0.85;}
+  function addrSame(a,b){var x=addrNorm(a),y=addrNorm(b);if(!x||!y)return false;if(x===y)return true;
+    var rx=/^([0-9][0-9a-z\/]*)\s+(.*)$/,mx=rx.exec(x),my=rx.exec(y);
+    if(mx||my){if(!mx||!my||mx[1]!==my[1])return false;return fuzzy(mx[2],my[2]);}
+    return fuzzy(x,y);}
+  /* the job address written in a noted copy's name: "<date> <supplier> <amount> - <job> (noted).pdf" */
+  function notedAddr(n){var m=/ - (.+) \(noted\)\.pdf$/i.exec(String(n||''));return m?m[1]:'';}
+  function houseNo(s){var m=/^([0-9][0-9a-z\/]*)\s/.exec(addrNorm(s)+' ');return m?m[1]:'';}
+  function notedAddrOk(n,hint){var a=notedAddr(n);if(!a||!hint.address)return true;return addrSame(a,hint.address);}
   function placesIn(topId,jobsName,hint){var subs=[hint.sub||'Receipts'].concat(SUBN.filter(function(s){return s!==(hint.sub||'Receipts');})),out=[];
     return kidsOf(topId).then(function(top){
       var jobs=top.filter(function(f){return isDir(f)&&f.name===jobsName;})[0],p=Promise.resolve();
-      if(jobs&&hint.address)p=kidsOf(jobs.id).then(function(as){var a=as.filter(function(f){return isDir(f)&&sn(f.name)===sn(hint.address);})[0];if(!a)return;
-        return kidsOf(a.id).then(function(ss){subs.forEach(function(s){var f=ss.filter(function(x){return isDir(x)&&x.name===s;})[0];if(f)out.push(f.id);});});});
+      if(jobs&&hint.address)p=kidsOf(jobs.id).then(function(as){var ds=as.filter(isDir),al=ds.filter(function(f){return sn(f.name)===sn(hint.address)||addrNorm(f.name)===addrNorm(hint.address);});
+        if(!al.length){al=ds.filter(function(f){return addrSame(f.name,hint.address);});var an={};al.forEach(function(f){an[addrNorm(f.name)]=1;});if(Object.keys(an).length>1)al=[];} /* typo in a folder name: only if one job fits */
+        var seenA={};
+        al=al.filter(function(f){if(seenA[f.id])return false;seenA[f.id]=1;return true;});
+        if(hint.noted)al=ds; /* noted copy: its job folder may carry an older job name, so look in every job folder */
+        if(!al.length)return;
+        return Promise.all(al.map(function(a){return kidsOf(a.id).then(function(ss){subs.forEach(function(s){var f=ss.filter(function(x){return isDir(x)&&x.name===s;})[0];if(f&&out.indexOf(f.id)<0)out.push(f.id);});});}));});
       return p.then(function(){subs.forEach(function(s){var f=top.filter(function(x){return isDir(x)&&x.name===s;})[0];if(f)out.push(f.id);});return out;});});}
   function searchPlaces(ids,hint){var i=0;return (function next(){if(i>=ids.length)return Promise.resolve(null);
     return kidsOf(ids[i++]).then(function(fs){var f=pickIn(fs,hint);return f?f:next();});})();}
+  function searchNoted(ids,hint){ /* noted copies: exact names first in every place, then the loose match over all places together */
+    var ex=Object.assign({},hint,{tokens:[]});
+    return searchPlaces(ids,ex).then(function(f){if(f)return f;
+      return Promise.all(ids.map(function(id){return kidsOf(id);})).then(function(ls){var all=[];ls.forEach(function(x){all=all.concat(x);});
+        return pickIn(all,hint);});});}
   function findByName(hint){
     if(!hint||!((hint.names&&hint.names.length)||(hint.tokens&&hint.tokens.length)))return Promise.resolve(null);
-    return rootFolder().then(function(r){return placesIn(r.id,JOBS,hint);}).then(function(ids){return searchPlaces(ids,hint);});}
+    return rootFolder().then(function(r){return placesIn(r.id,JOBS,hint);}).then(function(ids){return hint.noted?searchNoted(ids,hint):searchPlaces(ids,hint);});}
   function readable(id,hint){
     var direct=function(){if(!id||blocked[id])return Promise.resolve(null);
       var step=tree[id]===1?Promise.resolve():scanTree().catch(function(){});
@@ -2736,7 +2772,8 @@ function matLine(m){return tDate(m.date)+' | '+(m.supplier||'No supplier')+(m.de
 function invLink(m,id){return ((m.fileId||m.driveId)?` <button type="button" class="inv" data-view="${esc(id)}">${m.fileType==='application/pdf'?'PDF':'Photo'}</button>`:'')+(m.notedId?` <button type="button" class="inv" data-view-noted="${esc(id)}">Noted</button>`:'');}
 function dlHint(m,noted){const c=state.clients[m.clientId],addr=c?c.name:'',ty=m.fileType||'';const exts=ty==='application/pdf'?['pdf']:ty==='image/png'?['png']:ty==='image/webp'?['webp']:['jpg','jpeg'];
   if(m.invoice||m.role){const nm=[];try{nm.push(invName(m));}catch(e){}if(m.fileName)nm.push(m.fileName);return {names:nm,tokens:m.role?[]:[m.invoice],exts:m.role?null:exts,address:addr,sub:m.role?'Floorplan & photos':'Invoices'};}
-  const nm=[];if(noted){nm.push(rcptName(m,'pdf').replace(/\.pdf$/,'')+(c?' - '+safeName(c.name):'')+' (noted).pdf');return {names:nm,tokens:[],address:addr,sub:'Receipts'};}
+  const nm=[];if(noted){nm.push(rcptName(m,'pdf').replace(/\.pdf$/,'')+(c?' - '+safeName(c.name):'')+' (noted).pdf');nm.push(rcptName(m,'pdf').replace(/\.pdf$/,'')+' (noted).pdf');
+    return {names:nm,tokens:[dateVal(m.date),(+m.amount||0).toFixed(2),String(m.supplier||'').toLowerCase(),'(noted)'],exts:['pdf'],address:addr,sub:'Receipts',noted:true};}
   nm.push(rcptName(m,extOf(ty)));if(extOf(ty)==='jpg')nm.push(rcptName(m,'jpeg'));if(m.fileName)nm.push(m.fileName);
   return {names:nm,tokens:[dateVal(m.date),(+m.amount||0).toFixed(2),String(m.supplier||'').toLowerCase()],exts,address:addr,sub:'Receipts'};}
 let pdfLib=null;
