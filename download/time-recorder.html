@@ -849,7 +849,6 @@ nav.tabs button[aria-selected="true"] svg{stroke:var(--accent)}
 .ip .sheet{background:var(--ip-sheet);border:0;border-radius:34px 34px 0 0}
 .ip .sheet h3,.ip .mg-t{font-weight:700;letter-spacing:-.02em}
 .ip #toast{border-radius:999px}
-.ip #look-btn{background:var(--ip-fill);border-color:transparent}
 
 /* ---- Studio: an original recording-desk style. Slate panels, square corners, a lit time display, record and stop buttons ---- */
 :root.st.st{--bg:#23272e;--surface:#2e333b;--surface-hi:#2e333b;--surface-2:#383e47;--sunk:#191c21;--line:#15171b;--line-soft:rgba(0,0,0,.35);--ink:#e3e7ec;--muted:#98a1ad;
@@ -888,7 +887,6 @@ nav.tabs button[aria-selected="true"] svg{stroke:var(--accent)}
 .st #toast{background:#e3e7ec;color:#191c21}
 :root.st.st.st nav.tabs{background:#1b1e23!important;border-top:1px solid #0c0d10!important}
 :root.st.st.st nav.tabs .in button::before{border-radius:4px!important}
-.st #look-btn{border-radius:4px;background:#363c45}
 
 /* ---- Copper glass: the glass look on warm black with copper ---- */
 :root.gl.cu.cu.cu{--bg:#110c09;--accent:#e8a273;--accent-2:#d48a58;--accent-rgb:232,162,115;--accent-soft:rgba(232,162,115,.16);--on-accent:#1f0f05;--c-addr:#e8a273;
@@ -985,7 +983,6 @@ nav.tabs button[aria-selected="true"] svg{stroke:var(--accent)}
 .sv .seg button[aria-pressed="true"]{background:var(--sv-btn);color:var(--ink);box-shadow:0 1px 0 #ffffff inset,0 1px 2px rgba(0,0,0,.2)}
 .sv .sheet{background:linear-gradient(180deg,#f2f3f5,#d9dce0);border:1px solid #9aa0a8;border-bottom:0}
 .sv #toast{background:var(--sv-steel);color:#fff}
-.sv #look-btn{background:var(--sv-btn);border-color:#9aa0a8}
 .sv input[type="date"].input::-webkit-calendar-picker-indicator{filter:none}
 /* Silver toned down: a bit less bright, with shading and deeper shadows (Vivid silver keeps its own) */
 :root.sv.sv:not(.vs){--bg:#acb1b8;--surface:#dcdfe3;--surface-hi:#dcdfe3;--surface-2:#cfd3d8;--sunk:#e6e8eb;--line:#959ba3;--muted:#4f5660;--day-bg:#e3e5e8;--mat-bg:#c4c9cf;--mat-row:#dcdfe3;
@@ -993,7 +990,7 @@ nav.tabs button[aria-selected="true"] svg{stroke:var(--accent)}
   --sv-card:linear-gradient(180deg,#eceef1 0%,#d6d9de 55%,#c6cad0 100%);--sv-btn:linear-gradient(180deg,#f4f5f7,#bfc4ca);
   --g-nav:linear-gradient(180deg,rgba(232,234,237,.95),rgba(178,184,191,.95));--g-hi:rgba(255,255,255,.7)}
 .sv:not(.vs) body::before{background:radial-gradient(120% 60% at 50% 0%,rgba(255,255,255,.28),rgba(255,255,255,0) 70%),linear-gradient(180deg,#c4c8ce 0%,#a9aeb6 45%,#8d939b 100%)}
-.sv:not(.vs) .btn:not(.primary):not(.link),.sv:not(.vs) .pager button,.sv:not(.vs) #look-btn{border-color:#868c95;box-shadow:0 1px 0 rgba(255,255,255,.85) inset,0 -1px 0 rgba(0,0,0,.08) inset,0 2px 4px rgba(0,0,0,.22)}
+.sv:not(.vs) .btn:not(.primary):not(.link),.sv:not(.vs) .pager button{border-color:#868c95;box-shadow:0 1px 0 rgba(255,255,255,.85) inset,0 -1px 0 rgba(0,0,0,.08) inset,0 2px 4px rgba(0,0,0,.22)}
 .sv:not(.vs) .btn.primary,.sv:not(.vs) #punch{box-shadow:0 1px 0 rgba(255,255,255,.22) inset,0 3px 8px rgba(0,0,0,.38)}
 .sv:not(.vs) .input,.sv:not(.vs) #v-clock .clock .input{background:#e6e8eb;border-color:#868c95;box-shadow:inset 0 2px 4px rgba(0,0,0,.18)}
 .sv:not(.vs) .seg{background:#a3a9b0;box-shadow:inset 0 2px 4px rgba(0,0,0,.24)}
@@ -1370,10 +1367,9 @@ html.ly-timeline #v-clock .wkmats .matd::after,html.ly-timeline .list>.client::a
 :root.ly-timeline.ly-timeline.ly-timeline.ly-timeline.ly-timeline.ly-timeline nav.tabs button[aria-selected="true"]{border-top-color:var(--accent)}
 :root.ly-timeline.ly-timeline.ly-timeline.ly-timeline.ly-timeline.ly-timeline nav.tabs button svg{display:none}
 :root.ly-timeline.ly-timeline.ly-timeline.ly-timeline.ly-timeline.ly-timeline nav.tabs .in button::before{display:none!important}
-html.ly-timeline #look-btn{width:34px;height:34px;border-radius:50%;margin:0 0 0 18px}
 /* word tabs (Timeline): the tabs sit close together in the middle instead of spread from edge to edge */
 :root.ly-timeline.ly-timeline.ly-timeline.ly-timeline.ly-timeline.ly-timeline nav.tabs{justify-content:center!important;gap:0!important}
-:root.ly-timeline.ly-timeline.ly-timeline.ly-timeline.ly-timeline.ly-timeline nav.tabs .in{flex:0 1 auto!important;height:50px!important;grid-template-columns:auto auto auto auto!important;justify-content:center!important;gap:0 22px!important}
+:root.ly-timeline.ly-timeline.ly-timeline.ly-timeline.ly-timeline.ly-timeline nav.tabs .in{flex:0 1 auto!important;height:50px!important;grid-template-columns:repeat(4,minmax(64px,auto))!important;justify-content:center!important;gap:0 14px!important}
 /* materials of the week (Clock) */
 html.ly-timeline #v-clock .wkmats{margin-top:14px}
 html.ly-timeline #v-clock .wkmats>.h{border-bottom:0!important;margin-bottom:6px!important}
@@ -1491,13 +1487,6 @@ html.fx-flat.sv nav.tabs{background:#e2e5e9!important}
 html.fx-flat.sv body{background:#c9cdd2}
 
 
-/* The Look button in the tab bar is flat: no circle, no rim, no shadow. It reads as a fourth tab (icon and the word Look); in Timeline it is just the word */
-html:not(.ly-none) #look-btn{background:none!important;border:0!important;box-shadow:none!important;border-radius:999px!important;width:54px;height:54px;margin:0;flex-direction:column;gap:3px;color:var(--nav-ink,var(--muted));font:600 10.5px/1 var(--f-body)}
-html:not(.ly-none) #look-btn svg{width:22px;height:22px}
-html:not(.ly-none):not(.ly-timeline) #look-btn::after{content:"Look"}
-html.ly-timeline #look-btn{width:auto;height:50px;margin:0 0 0 22px;padding-top:2px;font:500 14px/1 var(--f-body)}
-html.ly-timeline #look-btn svg{display:none}
-html.ly-timeline #look-btn::after{content:"Look"}
 
 
 /* chooser: headings and the Design row */
@@ -1599,7 +1588,7 @@ html #c-more>.c-more-sum{display:none!important}
 :root.st .sheet{border-radius:24px 24px 0 0!important}
 :root.st #toast{border-radius:999px!important}
 :root.st.st.st.fp.fp.fp nav.tabs{border-radius:999px!important}
-:root.st.st.st.fp.fp.fp nav.tabs button,:root.st.st.st.fp.fp.fp nav.tabs .in button::before,:root.st.st.st #look-btn{border-radius:999px!important}
+:root.st.st.st.fp.fp.fp nav.tabs button,:root.st.st.st.fp.fp.fp nav.tabs .in button::before{border-radius:999px!important}
 
 /* Studio: clock button flat in every design (no gradient, no shadow, no 3D edge) */
 html.st.st.st.st.st.st #punch,html.st.st.st.st.st.st .running #punch,html.st.st.st.st.st.st #punch:active{background-image:none!important;box-shadow:none!important;text-shadow:none!important;border-color:transparent!important}
@@ -1618,13 +1607,6 @@ html.ly-timeline.ly-timeline.st #v-clock .clock>#since{grid-row:3}
 html.st.st .mbtns{display:grid!important;grid-template-columns:1fr 1fr!important;gap:10px!important}
 html.st.st .mbtns>.btn{height:48px!important;min-height:48px!important;padding:0 10px!important;border-radius:12px!important;font-size:14px!important;min-width:0!important}
 
-/* ---- round Look button at the end of the tab bar, on every screen ---- */
-nav.tabs{display:flex!important;align-items:center;gap:6px}
-nav.tabs .in{flex:1 1 auto;min-width:0;margin:0!important}
-#look-btn{flex:none;width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--muted);border:1px solid var(--line);background:var(--surface-2);cursor:pointer;-webkit-tap-highlight-color:transparent}
-#look-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8}
-#look-btn:active{transform:scale(.94)}
-.fp #look-btn{margin-right:4px;width:40px;height:40px}
 
 /* ---- the Look chooser (Manage jobs) ---- */
 .lks{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -1656,7 +1638,6 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
 .st.sk .sheet{background:#272727;border-radius:6px 6px 0 0}
 .st.sk #toast{background:#e3e7ec;color:#171717}
 :root.st.sk.st.st nav.tabs{background:#1a1a1a!important;border-top:1px solid #0c0c0c!important}
-.st.sk #look-btn{border-radius:4px;background:#333333}
 </style>
 <script>/* looks: the choice is remembered on this phone */
 (function(){var KEY='timeRecorder.v1.look',r=document.documentElement,C={old:'fp',new:'th gl fp',frost:'th gl fp fr',navy:'th gl fp nv',graphite:'th sf fp gr',snow:'th sf fp sn',sage:'th sf fp sg',daybook:'th sf fp dk',iphone:'th sf fp ip',studio:'th fp st',studioblack:'th fp st sk',copper:'th gl fp cu',sand:'th sf fp sd',hivis:'th sf fp hv',silver:'th sf fp sv',vivid:'th sf fp sv vs',nord:'th sf fp nd'},ALL=['sk','vs','nd','sv','th','gl','fp','fr','nv','sf','gr','sn','sg','dk','ip','st','cu','sd','hv'],font=false;
@@ -1794,9 +1775,8 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
     <button role="tab" data-v="materials" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M3 8l9-5 9 5-9 5-9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg>Materials</button>
     <button role="tab" data-v="xero" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9.5 14.5l5-6"/><circle cx="9.7" cy="9" r=".9"/><circle cx="14.3" cy="14" r=".9"/></svg>Tax</button>
   </div>
-  <div id="look-btn" role="button" tabindex="0" aria-label="Choose look"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none"/></svg></div>
 </nav>
-<script>/* Look chooser: opens from the round button at the end of the tab bar (every screen) and from Manage jobs */
+<script>/* Look chooser: opens from the "Choose look" button in Jobs > Manage (v46: the round Look button left the tab bar) */
 (function(){var L=[['old','Classic','Follows light or dark mode','linear-gradient(135deg,#f5f5f7 50%,#18181b 50%)'],['iphone','iPhone','Apple style with orange, light or dark','linear-gradient(135deg,#f2f2f7 60%,#ff9500 60%)'],['new','Dark glass','Frosted cards on black','linear-gradient(135deg,#2a2e36,#0a0c10)'],['frost','Light glass','Frosted cards on light grey','linear-gradient(135deg,#ffffff,#d5d9e1)'],['navy','Navy glass','Deep navy with gold','linear-gradient(135deg,#0a1122 60%,#f2c66d 60%)'],['graphite','Graphite','Matte grey with orange','linear-gradient(135deg,#26282b 60%,#ff8a3d 60%)'],['snow','Snow','White, black and grey','linear-gradient(135deg,#ffffff 60%,#0a0a0a 60%)'],['sage','Sage','Soft green, light','linear-gradient(135deg,#edf1eb 60%,#3f7d5c 60%)'],['daybook','Daybook','The look of the Daybook app','linear-gradient(135deg,#171b20 60%,#f0574c 60%)'],['studio','Studio','Recording-desk style, dark','linear-gradient(135deg,#2e333b 60%,#58c7e8 60%)'],['studioblack','Studio black','Studio on black, matches the Claude bar','linear-gradient(135deg,#1f1f1f 60%,#58c7e8 60%)'],['copper','Copper glass','Glass on warm black, copper','linear-gradient(135deg,#110c09 60%,#e8a273 60%)'],['sand','Sand','Warm beige and brown','linear-gradient(135deg,#efe8dc 60%,#9a5b2e 60%)'],['hivis','Charcoal','Charcoal with slate blue','linear-gradient(135deg,#232527 60%,#8fa8c8 60%)'],['silver','Silver','Brushed metal, chrome buttons','linear-gradient(135deg,#f6f7f8,#aeb3ba)'],['vivid','Vivid silver','Polished silver, layers and blue','linear-gradient(135deg,#ffffff 0%,#b3bac4 60%,#1d5fe0 60%)'],['nord','Nord','Cool arctic blue-grey','linear-gradient(135deg,#3b4252 60%,#88c0d0 60%)']];
   var open=null,HKEY='timeRecorder.v1.lookHidden';
   function hidden(){try{var h=JSON.parse(localStorage.getItem(HKEY)||'[]');return Array.isArray(h)?h:[];}catch(e){return [];}}
@@ -1860,9 +1840,7 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
       var b=ev.target.closest('[data-look]');if(!b)return;if(skipClick){skipClick=false;return;}
       armed=null;msg.textContent=TIP;window.TRLook.apply(b.dataset.look,true);draw();});
     msg.textContent=TIP;draw();document.body.appendChild(s);open=s;}
-  var nb=document.getElementById('look-btn'),mb=document.getElementById('look-go');
-  nb.addEventListener('click',function(ev){ev.stopPropagation();show();});
-  nb.addEventListener('keydown',function(ev){if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();show();}});
+  var mb=document.getElementById('look-go'); /* v46: the Look button left the tab bar; Look opens from Jobs > Manage */
   if(mb)mb.addEventListener('click',show);})();</script>
 
 <div id="sheet-host"></div>
