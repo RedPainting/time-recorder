@@ -1638,13 +1638,13 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
 .st.sk .sheet{background:#272727;border-radius:6px 6px 0 0}
 .st.sk #toast{background:#e3e7ec;color:#171717}
 :root.st.sk.st.st nav.tabs{background:#1a1a1a!important;border-top:1px solid #0c0c0c!important}
-/* ---- v48: floating bottom tab bar ----
+/* ---- v48: floating bottom tab bar ---- (v49: lowered by 3mm, about 18px) ----
    v47's solid edge-to-edge strip is gone. The bar is now a rounded capsule in the card colour with a thin border and a soft shadow,
    inset about 14px from the sides and floating above the bottom safe area (safe area + 10px). A light blur softens content passing behind it.
    Icons, the accent pill on the active tab and the muted inactive tabs stay as in v47. */
-html body{padding-bottom:calc(108px + env(safe-area-inset-bottom,0px))!important}
+html body{padding-bottom:calc(90px + env(safe-area-inset-bottom,0px))!important} /* v49: 18px less, matching the lowered bar */
 html:root:root:root:root:root:root:root:root:root nav.tabs{position:fixed!important;left:max(14px,env(safe-area-inset-left,0px))!important;right:max(14px,env(safe-area-inset-right,0px))!important;
-  bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;top:auto!important;width:auto!important;max-width:520px!important;transform:none!important;
+  bottom:max(8px,calc(env(safe-area-inset-bottom,0px) - 8px))!important;top:auto!important;width:auto!important;max-width:520px!important;transform:none!important;
   display:block!important;margin:0 auto!important;padding:5px!important;box-sizing:border-box;
   background:var(--surface)!important;background-image:none!important;border:1px solid var(--line)!important;border-radius:999px!important;
   -webkit-backdrop-filter:blur(18px) saturate(1.4)!important;backdrop-filter:blur(18px) saturate(1.4)!important;
