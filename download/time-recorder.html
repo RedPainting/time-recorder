@@ -1638,20 +1638,22 @@ html.ly-timeline.ly-timeline.ly-timeline .pager button,:root:root:root:root:root
 .st.sk .sheet{background:#272727;border-radius:6px 6px 0 0}
 .st.sk #toast{background:#e3e7ec;color:#171717}
 :root.st.sk.st.st nav.tabs{background:#1a1a1a!important;border-top:1px solid #0c0c0c!important}
-/* ---- v47: redesigned bottom tab bar, one style built from each look's own card colours ----
-   A solid strip in the page colour runs edge to edge down to the bottom of the screen, so nothing ever shows under or beside the bar.
-   On it sits a card like the app's other cards (card colour, thin border), holding four equal tabs, each with its outline icon above the label.
-   The tab you are on gets the accent colour and a soft accent pill. */
-html body{padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))!important}
-html:root:root:root:root:root:root:root:root:root nav.tabs{position:fixed!important;left:0!important;right:0!important;bottom:0!important;top:auto!important;width:auto!important;transform:none!important;
-  display:block!important;margin:0!important;border:0!important;border-radius:0!important;background:var(--bg)!important;background-image:none!important;
-  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:none!important;
-  padding:10px max(14px,env(safe-area-inset-left,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-right,0px))!important}
+/* ---- v48: floating bottom tab bar ----
+   v47's solid edge-to-edge strip is gone. The bar is now a rounded capsule in the card colour with a thin border and a soft shadow,
+   inset about 14px from the sides and floating above the bottom safe area (safe area + 10px). A light blur softens content passing behind it.
+   Icons, the accent pill on the active tab and the muted inactive tabs stay as in v47. */
+html body{padding-bottom:calc(108px + env(safe-area-inset-bottom,0px))!important}
+html:root:root:root:root:root:root:root:root:root nav.tabs{position:fixed!important;left:max(14px,env(safe-area-inset-left,0px))!important;right:max(14px,env(safe-area-inset-right,0px))!important;
+  bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;top:auto!important;width:auto!important;max-width:520px!important;transform:none!important;
+  display:block!important;margin:0 auto!important;padding:5px!important;box-sizing:border-box;
+  background:var(--surface)!important;background-image:none!important;border:1px solid var(--line)!important;border-radius:999px!important;
+  -webkit-backdrop-filter:blur(18px) saturate(1.4)!important;backdrop-filter:blur(18px) saturate(1.4)!important;
+  box-shadow:0 1px 0 rgba(255,255,255,.05) inset,0 12px 30px -10px rgba(0,0,0,.55),0 2px 8px rgba(0,0,0,.22)!important}
 html:root:root:root:root:root:root:root:root:root nav.tabs .in{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:4px!important;
-  width:100%!important;max-width:520px!important;height:auto!important;margin:0 auto!important;padding:5px!important;box-sizing:border-box;flex:none!important;
-  background:var(--surface)!important;background-image:none!important;border:1px solid var(--line)!important;border-radius:20px!important;box-shadow:0 1px 0 rgba(255,255,255,.04) inset!important}
+  width:100%!important;max-width:none!important;height:auto!important;margin:0!important;padding:0!important;box-sizing:border-box;flex:none!important;
+  background:none!important;background-image:none!important;border:0!important;border-radius:0!important;box-shadow:none!important}
 html:root:root:root:root:root:root:root:root:root nav.tabs .in button{position:relative;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:3px!important;
-  min-width:0!important;min-height:54px!important;height:auto!important;margin:0!important;padding:6px 2px 5px!important;border:0!important;border-radius:15px!important;
+  min-width:0!important;min-height:54px!important;height:auto!important;margin:0!important;padding:6px 2px 5px!important;border:0!important;border-radius:999px!important;
   background:none!important;box-shadow:none!important;text-shadow:none!important;overflow:visible!important;white-space:nowrap!important;
   font-family:var(--f-body)!important;font-size:11.5px!important;font-weight:600!important;letter-spacing:.01em!important;line-height:1.15!important;color:var(--muted)!important;
   -webkit-tap-highlight-color:transparent;transition:color .18s,background-color .18s}
@@ -1661,6 +1663,10 @@ html:root:root:root:root:root:root:root:root:root nav.tabs .in button::before{co
 html:root:root:root:root:root:root:root:root:root nav.tabs .in button[aria-selected="true"]{color:var(--accent)!important;background:rgba(var(--accent-rgb),.16)!important;background-image:none!important}
 html:root:root:root:root:root:root:root:root:root nav.tabs .in button[aria-selected="true"] svg{stroke:var(--accent)!important;stroke-width:2.1!important}
 html:root:root:root:root:root:root:root:root:root nav.tabs .in button:active{background:rgba(var(--accent-rgb),.10)!important}
+/* glass looks have see-through cards: the floating bar gets a mostly solid tint of the page colour so labels stay readable */
+html:root.gl:root:root:root:root:root:root:root:root nav.tabs{background:color-mix(in srgb,var(--bg) 78%,transparent)!important}
+/* light looks: lighter shadow */
+html:root.sn:root:root:root:root:root:root:root:root nav.tabs,html:root.sg:root:root:root:root:root:root:root:root nav.tabs,html:root.sd:root:root:root:root:root:root:root:root nav.tabs,html:root.sv:root:root:root:root:root:root:root:root nav.tabs,html:root.fr:root:root:root:root:root:root:root:root nav.tabs{box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 12px 28px -10px rgba(20,30,50,.35),0 2px 6px rgba(20,30,50,.12)!important}
 
 </style>
 <script>/* looks: the choice is remembered on this phone */
