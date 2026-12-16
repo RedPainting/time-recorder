@@ -2251,8 +2251,15 @@ html:root.sn:root:root:root:root:root:root:root:root nav.tabs,html:root.sg:root:
   /* notice every change the app saves on this phone */
   try{var sp=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){sp.call(this,k,v);
     if(k===LS&&!applying&&this===window.localStorage){try{sp.call(this,K+'changedAt',String(Date.now()));}catch(e){}changed();}};}catch(e){}
-  function changed(){if(!coll)return;if(!pendingShown){pendingShown=true;setTimeout(function(){emit(true);},0);}schedule(3000);}
+  function changed(){if(!coll)return;if(!pendingShown){pendingShown=true;setTimeout(function(){emit(true);},0);}dailySoon(3000);}
   function schedule(ms){clearTimeout(pushT);pushT=setTimeout(sync,ms);}
+  /* v50: automatic sync to Google Drive once per NZ calendar day (Pacific/Auckland). The day of the last successful sync is kept in localStorage. */
+  function nzDay(t){var p=new Intl.DateTimeFormat('en-CA',{timeZone:'Pacific/Auckland',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(t||Date.now())),g=function(k){var x=p.filter(function(q){return q.type===k;})[0];return x?x.value:'';};return g('year')+'-'+g('month')+'-'+g('day');}
+  var openDay=nzDay(),dailyHide=false;
+  function dailyDue(){return lsGet('autoDay')!==nzDay();}
+  /* the daily sync: only when it hasn't succeeded today, and only with a valid key (a failed try is not counted, so the next open or visible tries again) */
+  function dailyAuto(){if(!coll||!connected()||!dailyDue())return;if(document.visibilityState==='hidden'&&!dailyHide)return;if(navigator.onLine===false||!tokenOk()||need)return;sync();}
+  function dailySoon(ms){if(!dailyDue())return;clearTimeout(pushT);pushT=setTimeout(dailyAuto,ms);}
   function emit(pending){if(!handler)return;var s=readLocal(),docs=[];
     [['client','clients'],['entry','entries'],['material','materials'],['meta','meta'],['invfile','invfiles'],['estimate','estimates']].forEach(function(p){
       Object.keys(s[p[1]]).forEach(function(id){var o=Object.assign({},s[p[1]][id],{kind:p[0]});docs.push({id:id,data:function(){return o;}});});});
@@ -2293,6 +2300,7 @@ html:root.sn:root:root:root:root:root:root:root:root nav.tabs,html:root.sg:root:
       :rootFolder().then(function(r){return folder('App',r.id);}).then(function(a){md.name='TimeRecorderBot data.json';md.mimeType='application/json';md.parents=[a.id];
         return multipart('POST',UP+'?uploadType=multipart&fields='+encodeURIComponent(FIELDS),md,blob);});
     return p.then(function(f){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:String(at),hash:h}));});}
+  function syncManual(){clearTimeout(pushT);return sync();}
   function sync(){
     if(!coll||!connected())return Promise.resolve();
     if(syncing){again=true;return Promise.resolve();}
@@ -2327,17 +2335,16 @@ html:root.sn:root:root:root:root:root:root:root:root nav.tabs,html:root.sg:root:
         if(sameState(mg,rs))return safety(s,'this phone').then(function(){lsSet('synced',JSON.stringify({fileId:f.id,savedAt:rAt,hash:sy.hash}));applyRemote(d);});
         return safety(rs,'other device').then(function(){return safety(s,'this phone');}).then(function(){
           if(!applyLocal(mg))throw err('storage_full','phone storage full');return push(f.id,readLocal(),hashOf(readLocal()));});});
-    }).then(function(){syncing=false;lastErr='';lastOk=Date.now();lsSet('lastok',String(lastOk));if(rootId)lsSet('adopted',rootId);
+    }).then(function(){syncing=false;lastErr='';lastOk=Date.now();lsSet('lastok',String(lastOk));if(rootId)lsSet('adopted',rootId);lsSet('autoDay',nzDay());
       if(again||dirty()){again=false;schedule(1500);emitIf();}else emit(false);afterSync();},
-    function(e){syncing=false;lastErr=(e&&e.code)||'error';console.warn('Drive sync waiting:',lastErr,e&&e.message||'');emitIf();ui();
-      if(lastErr==='server_unavailable')schedule(60000);});}
+    function(e){syncing=false;lastErr=(e&&e.code)||'error';console.warn('Drive sync waiting:',lastErr,e&&e.message||'');emitIf();ui();});}
   function emitIf(){if(handler&&!pendingShown&&dirty())emit(true);else ui();}
   /* receipts/photos that had to stay on the phone (offline) move to Drive once it answers again */
   var lastMove=0;
   function afterSync(){if(typeof window.__trRefreshAuto==='function')setTimeout(function(){try{window.__trRefreshAuto();}catch(e){}},0);var A=window.__trApp;if(!A||!A.hasLocalFiles||!A.hasLocalFiles())return;if(Date.now()-lastMove<10*60000)return;lastMove=Date.now();
     setTimeout(function(){try{A.moveLocalFiles();}catch(e){}},2000);}
   var collection={
-    onSnapshot:function(fn){handler=fn;sync().then(function(){if(!lastOk||lastErr)emit(dirty());});return function(){handler=null;};},
+    onSnapshot:function(fn){handler=fn;openDay=nzDay();if(dailyDue())sync().then(function(){if(!lastOk||lastErr)emit(dirty());});else emit(dirty());return function(){handler=null;};},
     doc:function(){return {set:function(){changed();return Promise.resolve();},delete:function(){changed();return Promise.resolve();}};}
   };
 
@@ -2356,7 +2363,7 @@ html:root.sn:root:root:root:root:root:root:root:root nav.tabs,html:root.sg:root:
     var first=lsGet('on')!=='1'||!granted();
     setBusy(true);
     requestToken(first).then(function(){lsSet('on','1');need=false;return ensureFolders();})
-      .then(function(){setBusy(false);goLive();ui();sync();})
+      .then(function(){setBusy(false);goLive();ui();syncManual();})
       .catch(function(e){setBusy(false);ui();var c=e&&e.code;
         if(c!=='declined'&&window.__trMsg)window.__trMsg('Google Drive',c==='server_unavailable'?'Google didn\'t answer. Check your connection and try again.':'Couldn\'t connect to Google Drive. Tap Connect Google Drive to try again.');});}
   var busy=false;function setBusy(v){busy=v;ui();}
@@ -2372,7 +2379,8 @@ html:root.sn:root:root:root:root:root:root:root:root nav.tabs,html:root.sg:root:
     else if(navigator.onLine===false)t='Offline · saved on this phone'+(last?' · '+last:'');
     else if(lastErr==='storage_full')t='Phone storage full · Tap to back up';
     else if(need||!tokenOk()){if(dirty()||!lastOk)t='Not backed up yet · Tap to back up';else{t=last;ok=true;}}
-    else if(syncing||(dirty()&&!lastErr))t='Saving to Google Drive…';
+    else if(syncing)t='Saving to Google Drive…';
+    else if(dirty()&&!lastErr)t='Not backed up yet · Tap to back up';
     else if(lastErr)t='Not backed up yet · Tap to try again';
     else{t=last||'Saved to Google Drive';ok=true;}
     p.textContent=t;p.hidden=false;p.classList.toggle('ok',ok);p.setAttribute('role','button');}
@@ -2382,20 +2390,22 @@ html:root.sn:root:root:root:root:root:root:root:root nav.tabs,html:root.sg:root:
     b.hidden=on;b.disabled=busy;b.textContent=busy?'Connecting to Google Drive…':'Connect Google Drive';
     n.textContent=!READY?'Google Drive isn\'t set up yet in this copy of the app (no Google client ID), so everything is only saved on this phone.'
       :!on?'Connect Google Drive to keep everything in the TimeRecorderBot folder in your Google Drive. The app only works inside that folder.'
-      :'Google Drive connected · everything is saved in the TimeRecorderBot folder.'+(navigator.onLine===false?' Offline now, changes go to Drive when you\'re back online.':lastErr&&lastErr!=='needs_reauth'?' Last sync didn\'t finish, it tries again by itself.':lastOk?' Last synced '+ago(lastOk)+'.':'');}
+      :'Google Drive connected · saves to Google Drive once a day automatically, in the TimeRecorderBot folder. Tap the pill at the top to save now.'+(navigator.onLine===false?' Offline now.':lastErr&&lastErr!=='needs_reauth'?' Last sync didn\'t finish, it tries again next time you open the app.':lastOk?' Last synced '+ago(lastOk)+'.':'');}
   window.__trDriveUi=ui;
   document.addEventListener('click',function(e){var t=e.target&&e.target.closest&&e.target.closest('#gd-connect');if(t){e.preventDefault();connect();return;}
     /* the key runs out after an hour: a tap on a Drive button gets a new one right inside the tap (prompt '' = no questions
        once you have said OK before), then the button carries on as normal */
     if(connected()&&(!tokenOk()||need)&&!asking&&e.target.closest&&e.target.closest('#bk-go,#rs-go,#sd-go,#ap-go,#sync,[data-jpack],#pk-go,[data-fid],#rs-do,[data-view],[data-view-noted],#x-save,[data-xref],#x-go')){
       var bt=e.target.closest('button');if(bt&&bt.disabled)return;
-      requestToken(false).then(function(){need=false;ui();sync();},function(){});}
-    else if(e.target.closest&&e.target.closest('#sync')){if(!connected()){window.__trOpenBackup&&window.__trOpenBackup();}else if(tokenOk()&&!need){lastErr='';ui();schedule(0);}}},true);
-  window.addEventListener('online',function(){ui();schedule(1000);});
+      requestToken(false).then(function(){need=false;ui();syncManual();},function(){});}
+    else if(e.target.closest&&e.target.closest('#sync')){if(!connected()){window.__trOpenBackup&&window.__trOpenBackup();}else if(tokenOk()&&!need){lastErr='';ui();clearTimeout(pushT);pushT=setTimeout(syncManual,0);}}},true);
+  window.addEventListener('online',function(){ui();dailySoon(1000);});
   window.addEventListener('offline',ui);
-  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){ui();schedule(1500);}});
-  setInterval(function(){if(document.visibilityState!=='hidden')sync();},120000);
-  window.addEventListener('pagehide',function(){if(dirty())sync();});
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){openDay=nzDay();ui();dailySoon(1500);}});
+  window.addEventListener('pageshow',function(e){if(e.persisted){openDay=nzDay();ui();dailySoon(1500);}});
+  /* left open past midnight: the new day's sync runs once the NZ day has changed */
+  setInterval(function(){if(document.visibilityState!=='hidden'&&nzDay()!==openDay){openDay=nzDay();dailyAuto();}},60000);
+  window.addEventListener('pagehide',function(){if(dailyDue()&&coll&&connected()&&navigator.onLine!==false&&tokenOk()&&!need){dailyHide=true;sync();dailyHide=false;}});
   document.addEventListener('DOMContentLoaded',ui);
   if(READY){loadGis().catch(function(){});
     if(connected()){goLive();
